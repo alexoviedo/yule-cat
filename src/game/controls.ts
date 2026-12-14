@@ -5,7 +5,8 @@
  *           ↓/S slide · brace · hide, E throw pompom, Shift burst, Esc pause.
  * Gamepad (incl. Xbox Edge): left stick / d-pad move, A jump, B slide, X pompom,
  *           Y or RT burst, Start pause.
- * Touch: drag on the left half to run; buttons on the right.
+ * Touch: hold the run pad (left thumb) to run, drag it right to back off;
+ *        Jump / Slide / Pompom / Burst on the right; every finger tracked.
  */
 
 export interface Buttons {
@@ -49,88 +50,92 @@ export function createControls() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
 
-  // --- Touch: left-half drag stick + right-side buttons.
+  // --- Touch: a run pad for the left thumb, action buttons for the right.
+  // Every finger is tracked by pointerId, so run + jump + slide work together.
+  // Touches anywhere else (the canvas) do nothing.
   const touchHeld = empty();
+  const holders = new Map<number, keyof Buttons>();
   let touchMove = 0;
-  let stickId = -1;
-  let stickX0 = 0;
+  let padId = -1;
 
   const pad = document.createElement('div');
   pad.id = 'touch-pad';
   pad.innerHTML = `
-    <div class="tp-stick"><div class="tp-nub"></div></div>
+    <div class="tp-run"><span class="tp-arrow">◀ run</span><div class="tp-nub"></div></div>
     <div class="tp-buttons">
-      <button data-b="decoy">Pompom</button>
-      <button data-b="burst">Burst</button>
+      <button data-b="decoy" class="small">Pompom</button>
+      <button data-b="burst" class="small">Burst</button>
       <button data-b="down" class="big">Slide</button>
       <button data-b="jump" class="big">Jump</button>
-    </div>`;
+    </div>
+    <button class="tp-pause" data-b="pause">II</button>`;
   document.body.appendChild(pad);
-  const stickEl = pad.querySelector<HTMLElement>('.tp-stick')!;
+  const runEl = pad.querySelector<HTMLElement>('.tp-run')!;
   const nubEl = pad.querySelector<HTMLElement>('.tp-nub')!;
 
+  const refresh = () => {
+    for (const key of Object.keys(touchHeld) as Array<keyof Buttons>) touchHeld[key] = false;
+    for (const key of holders.values()) touchHeld[key] = true;
+  };
   for (const btn of Array.from(pad.querySelectorAll<HTMLButtonElement>('button'))) {
     const b = btn.dataset.b as keyof Buttons;
-    const on = (e: Event) => {
+    btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      touchHeld[b] = true;
+      btn.setPointerCapture?.(e.pointerId);
+      holders.set(e.pointerId, b);
+      refresh();
       anyKey = true;
       btn.classList.add('on');
+      if (e.pointerType === 'touch') setDevice('touch');
+    });
+    const off = (e: PointerEvent) => {
+      if (holders.get(e.pointerId) !== b) return;
+      holders.delete(e.pointerId);
+      refresh();
+      if (![...holders.values()].includes(b)) btn.classList.remove('on');
     };
-    const off = (e: Event) => {
-      e.preventDefault();
-      touchHeld[b] = false;
-      btn.classList.remove('on');
-    };
-    btn.addEventListener('pointerdown', on);
     btn.addEventListener('pointerup', off);
     btn.addEventListener('pointercancel', off);
-    btn.addEventListener('pointerleave', off);
+    btn.addEventListener('lostpointercapture', off);
   }
 
-  addEventListener(
-    'touchstart',
-    (e) => {
-      setDevice('touch');
-      anyKey = true;
-      for (const t of Array.from(e.changedTouches)) {
-        if (t.clientX < innerWidth * 0.45 && stickId < 0) {
-          stickId = t.identifier;
-          stickX0 = t.clientX;
-          stickEl.style.display = 'block';
-          stickEl.style.left = `${t.clientX}px`;
-          stickEl.style.top = `${t.clientY}px`;
-        }
-      }
-    },
-    { passive: true },
-  );
-  addEventListener(
-    'touchmove',
-    (e) => {
-      for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier !== stickId) continue;
-        const dx = Math.max(-50, Math.min(50, t.clientX - stickX0));
-        touchMove = dx / 50;
-        nubEl.style.transform = `translateX(${dx}px)`;
-      }
-    },
-    { passive: true },
-  );
-  const endTouch = (e: TouchEvent) => {
-    for (const t of Array.from(e.changedTouches)) {
-      if (t.identifier !== stickId) continue;
-      stickId = -1;
-      touchMove = 0;
-      stickEl.style.display = 'none';
-      nubEl.style.transform = '';
-    }
+  // Run pad: a thumb resting on it runs forward; drag it right to stop or back off.
+  const padMove = (e: PointerEvent) => {
+    const r = runEl.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    touchMove = dx > 18 ? Math.min(1, (dx - 18) / 36) : -1;
+    nubEl.style.transform = `translateX(${Math.max(-40, Math.min(40, dx))}px)`;
   };
-  addEventListener('touchend', endTouch);
-  addEventListener('touchcancel', endTouch);
+  runEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (padId >= 0) return;
+    padId = e.pointerId;
+    runEl.setPointerCapture?.(e.pointerId);
+    runEl.classList.add('on');
+    anyKey = true;
+    if (e.pointerType === 'touch') setDevice('touch');
+    padMove(e);
+  });
+  runEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId === padId) padMove(e);
+  });
+  const padUp = (e: PointerEvent) => {
+    if (e.pointerId !== padId) return;
+    padId = -1;
+    touchMove = 0;
+    runEl.classList.remove('on');
+    nubEl.style.transform = '';
+  };
+  runEl.addEventListener('pointerup', padUp);
+  runEl.addEventListener('pointercancel', padUp);
+  runEl.addEventListener('lostpointercapture', padUp);
+  addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') setDevice('touch');
+  });
 
   let prev = empty();
   let override: (() => ControlFrame | null) | null = null;
+  let last: ControlFrame = { moveX: 0, held: empty(), pressed: empty(), anyPressed: false };
 
   const k = (...codes: string[]) => codes.some((c) => keys.has(c));
 
@@ -144,6 +149,10 @@ export function createControls() {
     /** Lets an autopilot drive the game (used for automated testing). */
     setOverride(fn: (() => ControlFrame | null) | null) {
       override = fn;
+    },
+    /** The last polled frame (for tests). */
+    get last() {
+      return last;
     },
     showTouch(show: boolean) {
       pad.style.display = show ? 'block' : 'none';
@@ -189,6 +198,7 @@ export function createControls() {
       held.down ||= touchHeld.down;
       held.decoy ||= touchHeld.decoy;
       held.burst ||= touchHeld.burst;
+      held.pause ||= touchHeld.pause;
 
       moveX = Math.max(-1, Math.min(1, moveX));
       const pressed: Buttons = {
@@ -201,7 +211,8 @@ export function createControls() {
       prev = held;
       const anyPressed = anyKey;
       anyKey = false;
-      return { moveX, held, pressed, anyPressed };
+      last = { moveX, held, pressed, anyPressed };
+      return last;
     },
   };
 }

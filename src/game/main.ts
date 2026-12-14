@@ -10,6 +10,7 @@ import { createBot } from './bot';
 import { createSnow } from '../world/snow';
 import { CHECKPOINTS, FINISH, HIDE, phaseAt, type AttackKind } from './level';
 import { PALETTE } from '../config/palette';
+import { enterFullscreen, fullscreenSupported, installTouchGuards, isFullscreen, maybeShowHomeScreenHint, onFirstGesture, onTap } from './mobile';
 
 const params = new URLSearchParams(location.search);
 
@@ -23,6 +24,8 @@ const HINTS: Record<AttackKind, [string, string]> = {
 type State = 'title' | 'play' | 'paused' | 'caught' | 'won';
 
 export async function startGame() {
+  installTouchGuards();
+
   // --- Renderer.
   const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl') });
   await renderer.init();
@@ -67,7 +70,16 @@ export async function startGame() {
     ui.setDevice(d);
     controls.showTouch(d === 'touch');
   });
-  ui.muteButton.addEventListener('click', () => {
+  onFirstGesture(() => audio.start());
+  maybeShowHomeScreenHint();
+  const vibrate = (ms: number | number[]) => {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* unsupported */
+    }
+  };
+  onTap(ui.muteButton, () => {
     audio.setMuted(!audio.muted);
     ui.muteButton.textContent = audio.muted ? 'Sound off' : 'Sound on';
   });
@@ -112,7 +124,7 @@ export async function startGame() {
     cat.enterChase(player.d - 20);
     audio.roar();
     fx.shake(0.6);
-    ui.say('RUN!', 1.6, controls.device === 'touch' ? 'Drag left to run' : '← / A / stick to run');
+    ui.say('RUN!', 1.6, controls.device === 'touch' ? 'Hold the run pad' : '← / A / stick to run');
   };
 
   const respawn = () => {
@@ -153,8 +165,14 @@ export async function startGame() {
     );
   };
 
-  ui.againButton.addEventListener('click', () => {
+  onTap(ui.againButton, () => {
     resetAll();
+    begin();
+  });
+  // Tapping the title card starts the night (and goes fullscreen on phones).
+  onTap(ui.titleScreen, () => {
+    if (state !== 'title') return;
+    if (controls.device === 'touch' && fullscreenSupported() && !isFullscreen()) void enterFullscreen();
     begin();
   });
 
@@ -173,7 +191,7 @@ export async function startGame() {
     ui.update(realDt);
 
     if (state === 'title') {
-      if (frame.anyPressed || params.has('bot') || params.has('autostart')) begin();
+      if ((frame.anyPressed && controls.device !== 'touch') || params.has('bot') || params.has('autostart')) begin();
     } else if (state === 'paused') {
       if (frame.pressed.pause) {
         state = 'play';
@@ -313,6 +331,7 @@ export async function startGame() {
           fx.shake(0.7);
           fx.flash('#ff3b2f', 0.3);
           fx.burst(-player.d, 1, 16, PALETTE.capRed, 6, 3);
+          vibrate(player.health <= 0 ? [60, 40, 160] : 70);
           if (player.health <= 0) caught();
           break;
         case 'nearMiss':
@@ -410,6 +429,9 @@ export async function startGame() {
     backend,
     get state() {
       return state;
+    },
+    get input() {
+      return controls.last;
     },
     get progress() {
       return { d: +player.d.toFixed(1), gap: +(player.d - cat.d).toFixed(1), health: player.health, wool, hits: stats.hits, near: stats.nearMisses, catches: stats.catches, time: +stats.time.toFixed(1), cat: cat.mode };

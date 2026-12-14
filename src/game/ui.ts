@@ -1,4 +1,5 @@
 import type { Device } from './controls';
+import { enterFullscreen, exitFullscreen, fullscreenSupported, isFullscreen, onTap } from './mobile';
 
 const CSS = `
 #ui { position: fixed; inset: 0; pointer-events: none; font-family: Georgia, 'Iowan Old Style', serif; color: #e8f0fb; }
@@ -24,24 +25,33 @@ const CSS = `
 #ui .screen .go { margin-top: 1.8em; font-size: 18px; animation: pulse 1.4s infinite; }
 #ui .screen button { pointer-events: auto; margin-top: 1.4em; font: 18px Georgia, serif; color: #07122a; background: #e8f0fb; border: 0; border-radius: 10px; padding: 10px 22px; cursor: pointer; }
 @keyframes pulse { 50% { opacity: .45; } }
-#ui .rotate { display: none; position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); font-size: 14px; opacity: .8; font-style: italic; }
+#ui .rotate { display: none; position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); padding: 16px 22px; border-radius: 14px; background: #050d22dd; border: 1px solid #a9c6ea55; font-size: 18px; text-align: center; z-index: 9; }
+#ui .rotate b { display: block; font-size: 40px; font-weight: 400; animation: spin 2.4s ease-in-out infinite; }
+@keyframes spin { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (orientation: portrait) and (pointer: coarse) { #ui .rotate { display: block; } }
 #ui .top-right { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); display: flex; gap: 8px; pointer-events: auto; }
-#ui .top-right button { font: 13px Georgia, serif; color: #e8f0fb; background: #07122a99; border: 1px solid #a9c6ea55; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+#ui .top-right button { font: 14px Georgia, serif; color: #e8f0fb; background: #050d2299; border: 1px solid #a9c6ea55; border-radius: 10px; min-height: 44px; padding: 6px 12px; cursor: pointer; }
 .flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
 #touch-pad { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 6; }
-#touch-pad .tp-stick { position: fixed; width: 110px; height: 56px; margin: -28px 0 0 -55px; border-radius: 28px; border: 1.5px solid #dce8f766; background: #07122a40; display: none; }
-#touch-pad .tp-nub { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: #dce8f766; }
-#touch-pad .tp-buttons { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, auto); gap: 10px; pointer-events: auto; }
-#touch-pad button { width: 68px; height: 48px; border-radius: 14px; border: 1.5px solid #dce8f777; background: #07122a77; color: #e8f0fb; font: 13px Georgia, serif; touch-action: none; }
-#touch-pad button.big { width: 84px; height: 84px; border-radius: 50%; font-size: 15px; }
-#touch-pad button.on { background: #dce8f744; }
+#touch-pad button, #touch-pad .tp-run { touch-action: none; -webkit-user-select: none; user-select: none; pointer-events: auto; }
+#touch-pad .tp-run { position: fixed; left: max(16px, calc(env(safe-area-inset-left) + 8px)); bottom: max(16px, env(safe-area-inset-bottom)); width: 132px; height: 92px; border-radius: 46px; border: 2px solid #dce8f766; background: #050d2266; }
+#touch-pad .tp-run.on { background: #dce8f733; }
+#touch-pad .tp-arrow { position: absolute; left: 0; right: 0; top: 6px; text-align: center; font: 13px Georgia, serif; color: #e8f0fbaa; pointer-events: none; }
+#touch-pad .tp-nub { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -18px 0 0 -23px; border-radius: 50%; background: #dce8f766; pointer-events: none; }
+#touch-pad .tp-buttons { position: fixed; right: max(16px, calc(env(safe-area-inset-right) + 8px)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 88px); gap: 10px; justify-items: center; align-items: end; }
+#touch-pad button { border-radius: 16px; border: 2px solid #dce8f777; background: #050d2277; color: #e8f0fb; font: 14px Georgia, serif; padding: 0; }
+#touch-pad button.small { width: 72px; height: 64px; }
+#touch-pad button.big { width: 88px; height: 88px; border-radius: 50%; font-size: 16px; }
+#touch-pad button.on { background: #dce8f755; }
+#touch-pad .tp-pause { position: fixed; right: max(12px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 54px); width: 56px; height: 48px; }
+.a2hs { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 20; max-width: 86vw; padding: 12px 16px; border-radius: 12px; background: #050d22ee; border: 1px solid #ffc21f88; color: #e8f0fb; font: 15px/1.4 Georgia, serif; text-align: center; }
+.a2hs span { display: inline-block; margin-left: 12px; padding: 4px 12px; border-radius: 8px; background: #e8f0fb; color: #050d22; }
 `;
 
 const KEYS: Record<Device, string> = {
   keyboard: '← / A run · Space jump · ↓ slide, brace, hide · E throw pompom · Shift burst · Esc pause',
   gamepad: 'Stick run · A jump · B slide, brace, hide · X throw pompom · Y burst · Start pause',
-  touch: 'Drag left side to run · Jump and Slide buttons on the right',
+  touch: 'Hold the run pad (left thumb) to run, drag it right to back off · Jump and Slide on the right',
 };
 
 export function createUI() {
@@ -61,13 +71,13 @@ export function createUI() {
     <div class="top-right"><button class="mute">Sound on</button><button class="fs">Full screen</button></div>
     <div class="prompt"></div>
     <div class="breath"><i></i></div>
-    <div class="rotate">Turn your phone sideways for the best view</div>
+    <div class="rotate"><b>↻</b>Turn your phone sideways</div>
     <div class="screen title show">
       <div>
         <h1>YULE CAT</h1>
         <p>Night 1 · chase prototype. Run from the Cat, hide when it loses you, and get home.</p>
         <p class="keys"></p>
-        <div class="go">Press any button or tap to start</div>
+        <div class="go">Tap or press any button to start</div>
       </div>
     </div>
     <div class="screen pause"><div><h2>Paused</h2><p>Press pause again to keep running.</p></div></div>
@@ -80,15 +90,16 @@ export function createUI() {
   let promptT = 0;
 
   const fsBtn = $<HTMLButtonElement>('.fs');
-  if (!document.fullscreenEnabled) fsBtn.style.display = 'none';
-  fsBtn.addEventListener('click', () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen();
+  if (!fullscreenSupported()) fsBtn.style.display = 'none';
+  onTap(fsBtn, () => {
+    if (isFullscreen()) exitFullscreen();
+    else void enterFullscreen();
   });
 
   return {
     muteButton: $<HTMLButtonElement>('.mute'),
     againButton: $<HTMLButtonElement>('.again'),
+    titleScreen: $('.screen.title'),
     setDevice(d: Device) {
       $('.keys').textContent = KEYS[d];
     },

@@ -2,14 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#07122a" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#050d22" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Yule Cat" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <title>Jólakötturinn: The Longest Night</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <style>
       :root { color-scheme: dark; }
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #07122a; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #050d22; overscroll-behavior: none; }
       body {
+        position: fixed; inset: 0; height: 100vh; height: 100dvh;
+        -webkit-touch-callout: none;
+        -webkit-text-size-adjust: 100%;
         font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
         color: #dce8f7;
         touch-action: none;
@@ -18,7 +27,9 @@
         -webkit-tap-highlight-color: transparent;
       }
       #app { position: fixed; inset: 0; }
-      #app canvas { display: block; width: 100%; height: 100%; }
+      #app canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+      * { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+      button { touch-action: manipulation; }
 
       #title {
         position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
