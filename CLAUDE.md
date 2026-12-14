@@ -1,98 +1,103 @@
-# Jólakötturinn: The Longest Night
+# Yule Cat (Jólakötturinn)
 
-A painterly third-person stealth-survival game about the Icelandic Yule Cat, built
-as a browser game (WebGPU with WebGL2 fallback) and developed entirely through
-Claude Code on the web. No PC is used: code is written in cloud sessions, every
-push to `main` deploys to GitHub Pages, and the owner tests on phone, tablet and
-Xbox (Edge browser).
+A hand-painted chase game about the Icelandic Yule Cat, built as a browser game
+(Three.js, WebGPU with WebGL2 fallback) and developed entirely through Claude Code
+on the web. No PC is used: code is written in cloud sessions, every push to `main`
+deploys to GitHub Pages, and the owner tests on phone, tablet and Xbox (Edge).
 
 - Live build: https://alexoviedo.github.io/yule-cat/
-- Game concept doc (design, art direction, rendering plan, roadmap):
-  https://claude.ai/artifact/6AkPWpWBuoLP9jz7VEZLnT
+- **Current concept (v2): https://claude.ai/artifact/UbojUdWFgxvSvMLsAukECb**
+- Old concept (v1, superseded): https://claude.ai/artifact/6AkPWpWBuoLP9jz7VEZLnT
+
+## Where the project is
+
+Phase 0 of the v2 roadmap: the **fun prototype**. One ~90-second chase on Night 1
+with rough flat shapes and real game feel. The goal is to prove the chase is fun
+before any painted art is made. Don't polish visuals yet; tune feel and fairness.
+
+The v2 design in one paragraph: painted 2D characters and scenery staged in a 3D
+scene. Mostly side-on chases (Sigga small on the left, the Cat filling the right,
+matching the reference art), plus later set pieces where the Cat charges toward the
+camera. Loop: chase → hide-and-seek breather → chase → home to knit. Every
+garment is a new ability (socks = slide, pompom = decoy, mittens = climb, scarf =
+glide, sweater = survive a bite). Giving garments to other children saves them but
+costs you that ability.
 
 ## Stack and commands
 
-- TypeScript, Vite, Three.js r187 (`three/webgpu` renderer, TSL shaders from `three/tsl`).
-- `npm run dev`: local server. `npm run build`: typecheck + production build into `dist/`.
-- `npm run preview`: serves `dist/` on port 4173 (needed for screenshots).
-- CI (`.github/workflows/ci.yml`) typechecks and builds every branch and PR.
-- Deploy (`.github/workflows/deploy.yml`) publishes `main` to GitHub Pages.
+- TypeScript, Vite, Three.js r187 (`three/webgpu`, TSL from `three/tsl`).
+- `npm run dev`, `npm run build` (typecheck + build), `npm run preview` (port 4173).
+- CI typechecks and builds every branch and PR; `main` deploys to GitHub Pages.
 
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
-| `src/main.ts` | Renderer start-up, scene assembly, camera rig, game loop, tier step-down |
-| `src/config/palette.ts` | Every colour in the game. Add colours here, never inline hex in scene code |
-| `src/config/quality.ts` | Quality tiers (Low, Medium, High, Ultra) and the starting-tier rules |
-| `src/render/materials.ts` | `paintedMaterial` (stepped light, rim, strokes, fog) and `glowMaterial` |
-| `src/render/post.ts` | Post pipeline: Kuwahara paint filter → palette grade → canvas finish |
-| `src/render/halo.ts` | Additive glow sprites for eyes, windows, candles |
-| `src/world/` | Sky, terrain height field (`heightAt`), mountains, farm, snow |
-| `src/actors/` | Sigga (player) and the Cat (fur shells, animation on twos) |
-| `src/input/input.ts` | Keyboard, Gamepad API and touch, merged into one move/look signal |
-| `src/ui/hud.ts` | Title card, debug HUD, full-screen button, fatal-error screen |
-| `scripts/screenshot.mjs` | Headless render of exact frames, for checking work without a GPU |
+| `src/main.ts` | Entry router: the chase game by default, the old style test at `?styletest` |
+| `src/game/main.ts` | Game loop, states (title, play, paused, caught, won), event wiring, camera |
+| `src/game/level.ts` | **The level and the tuning knobs**: obstacles, roofs, ice, hide beat, checkpoints, phases (Cat speed, leash, attack interval, allowed attacks) |
+| `src/game/player.ts` | Sigga: run, jump (coyote time, buffering, short hops), slide, brace, crawl, hide, burst |
+| `src/game/cat.ts` | The Cat: leash chase, five telegraphed attacks, decoy, search beam, poses on twos |
+| `src/game/controls.ts` | Keyboard, gamepad (Xbox Edge too) and touch buttons in one frame struct |
+| `src/game/fx.ts` | Screen shake, hit-stop, slow motion, particles, screen flash |
+| `src/game/audio.ts` | Synthesized placeholder sounds; the purr gets louder as the Cat closes in |
+| `src/game/stage.ts` | Backdrop, ground, obstacle/roof/ice/hay meshes, wool, finish house |
+| `src/game/ui.ts` | HUD, prompts, title/pause/end screens, touch-pad styles |
+| `src/game/bot.ts` | Autopilot used for automated play-testing (`?bot`) |
+| `src/styletest.ts`, `src/world/`, `src/actors/`, `src/render/` | v1 painterly 3D style test, kept for reference. `src/world/snow.ts`, `src/render/halo.ts` and `src/config/palette.ts` are reused by the game |
 
-## Art rules (from the concept doc)
+## Design rules
 
-1. **The painting lives in the assets.** Painted colours, stepped light bands and
-   rim light must make the frame look painted with the post filter OFF. The Kuwahara
-   filter is the last 20%, not the look itself. Always check the Low tier.
-2. **Blue night, rationed warmth.** ~80% of every frame is in the blue family. At most
-   two warm accents per shot; Sigga's red cap is always one. Don't add warm colours
-   casually (no Christmas lights: the game is set in 1884).
-3. **The Cat reads by silhouette and rim light, never fill light.** Dark mass, cold
-   white edges, amber lantern eyes. It animates on twos (12 poses per second) while
-   camera, snow and Sigga stay at full frame rate.
-4. **Small against enormous.** Camera favours low angles and keeps Sigga small and
-   left of centre so the Cat and the ridge stay in frame.
-5. **Original designs only.** The PBS *Monstrum* thumbnail is mood reference; never
-   copy its cat. No gore: failure cuts to black on the Cat's eye.
-6. All colours come from `PALETTE`. No three.js lights: lighting is computed in
-   `paintedMaterial` from `MOON_DIRECTION`, so WebGPU and WebGL2 look identical.
-
-## Rendering rules
-
-- **Tiers only step down during play**, never up (a brush that changes size mid-scene
-  is noticeable). `?tier=` in the URL locks the tier and disables step-down.
-- **Keep shader sample counts fixed per tier**; scale brush size with `brushSpread`.
-- Compress HDR colour (`c / (1 + c)`) before measuring variance or edges.
-- Anything that should visibly animate (grain, smear) goes AFTER any temporal pass.
-- Every effect must work on both backends. WebGPU-only work (compute shaders) needs
-  a WebGL2 fallback or must be cosmetic and skippable on the Low tier.
-- TSL typings are loose: using `any` (type `N` in `post.ts`) inside shader code is fine.
-- Never let a `vec4` texture sample flow into vec3 math without `.xyz` (alpha leaks in).
+1. **Every Cat attack is telegraphed and learnable.** Eye flare → swipe (jump).
+   Jaws open → bite (slide). Crouch + shadow → pounce (keep moving). Inhale → gust
+   (hold slide to brace). New attacks must follow this: a visible tell, a clear
+   counter, a fair window (≥ 0.75 s wind-up).
+2. **Deaths must feel like the player's fault.** If a playtester blames the game,
+   fix the game. Never trap the player (e.g. crawling exists so a bonked rack
+   can't trap you).
+3. **The Cat holds a leash** (`Phase.leash`): it sits a set distance behind Sigga
+   and closes fast after mistakes. Pressure comes from mistakes, not from raw speed.
+4. **Composition:** Sigga in the left third, the Cat on the right, on any screen
+   shape (camera offset is aspect-aware).
+5. **No gore.** Being caught cuts to black on the Cat's eye, then a checkpoint.
+6. **The Cat must be an original design**, never a copy of the PBS reference cat.
+7. All colours from `PALETTE`. The Cat animates on twos (12 poses/s).
+8. Keep it playable on phone (touch buttons), keyboard and Xbox gamepad.
 
 ## URL switches
 
 | Switch | Effect |
 | --- | --- |
-| `?tier=low\|medium\|high\|ultra` | Force a quality tier |
+| `?bot` | Autopilot plays the night (testing) |
+| `?autostart` | Skip the title screen |
+| `?manual` | No game loop; tests call `window.__yule.step(dt, render)` |
 | `?webgl` | Force the WebGL2 backend |
-| `?hud=0` | Hide the debug HUD (H toggles it) |
-| `?manual` | Stop the game loop and expose `window.__yule.step(dt)` for tests |
+| `?styletest` | The old v1 painterly 3D style test |
 
 ## Checking your work (no GPU in the sandbox)
 
 1. `npm run build` must pass.
-2. `npm run preview &` then render frames headlessly (software rendering, slow but faithful):
-   ```
-   npm i --no-save playwright && npx playwright install chromium
-   node scripts/screenshot.mjs "http://localhost:4173/?manual&hud=0&tier=high&webgl" high-webgl.png
-   node scripts/screenshot.mjs "http://localhost:4173/?manual&hud=0&tier=high" high-webgpu.png webgpu
-   node scripts/screenshot.mjs "http://localhost:4173/?manual&hud=0&tier=low&webgl" low.png
-   ```
-   If Chrome is already installed, set `CHROME_PATH` instead of installing Chromium.
-3. Look at the PNGs before claiming a visual change works. Check High and Low.
-4. Frame rates from the sandbox mean nothing; the owner reports real performance.
+2. Play the whole night with the autopilot, without rendering (fast), and read
+   `window.__yule.progress` (distance, gap to Cat, hits, near misses, catches, time):
+   load `http://localhost:4173/?manual&bot&webgl` in headless Chrome and loop
+   `__yule.step(1/60, false)` until `__yule.state === 'won'`. A healthy night: the
+   bot finishes in ~95–135 s, is rarely caught, and never gets stuck in one place.
+3. Screenshots: `node scripts/screenshot.mjs "http://localhost:4173/?manual&autostart" shot.png webgpu 30`
+   (setup: `npm i --no-save playwright && npx playwright install chromium`, or set
+   `CHROME_PATH`). Look at them before claiming a visual change works.
+4. Real feel and frame rate come only from the owner's playtests.
 
-## Next steps (roadmap order)
+## Playtest questions (the Phase 0 gate)
 
-1. Footprints in deformable snow (top-down height texture) and the Cat following tracks.
-2. Structure-tensor pass to make the Kuwahara filter anisotropic (strokes follow form).
-3. Motion vectors + temporal reprojection so the paint filter doesn't shimmer in motion.
-4. Cat state machine (Distant → Prowling → Searching → Hunting → Pounce) and AI director.
-5. Wool gathering and the first crafting minigame (spinning), playable by touch and pad.
-6. Fur that dissolves into blizzard toward the Cat's tail; aurora tail on clear nights.
-7. Replace placeholder meshes with painted glTF assets (made on iPad, exported as `.glb`).
+Do testers ask to play again unprompted? When caught, do they blame themselves?
+Can they say what the eye flare means after two minutes? Do they laugh or shout at
+least once? Is the hiding beat tense rather than boring? If not, change the core
+(Cat speed, leash, telegraph timing, more distraction toys) before any art.
+
+## Next steps
+
+1. Tune from the owner's first playtests (`level.ts` phases and `cat.ts` timings).
+2. Knitting hub between runs (60-second rhythm minigame turning wool into garments).
+3. Mittens (ledge grab) and scarf (glide on gusts) abilities, plus giving garments away.
+4. A toward-camera chase set piece.
+5. Phase 1 look test: replace shapes with painted layers once the fun is proven.
