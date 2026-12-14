@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { paintedPlane } from '../paint/brush';
+import { tex } from '../paint/cache';
 import { SIGGA_FRAMES, SIGGA_H, SIGGA_W, paintSigga, type SiggaFrame } from '../paint/creatures';
 import { OBSTACLES, PLATFORMS, RUN_SPEED, HIDE, onIce, inHideZone } from './level';
 import type { ControlFrame } from './controls';
@@ -48,23 +49,33 @@ export class Player {
 
   constructor() {
     // Painted frames (one plane each; exactly one is visible).
-    SIGGA_FRAMES.forEach((f, i) => {
-      const m = paintedPlane(paintSigga(f, 801 + i).texture(), SIGGA_W, SIGGA_H, 0.5, 0);
-      m.visible = f === 'idle';
-      this.frames.set(f, m);
-      this.body.add(m);
-    });
+    // Two sets: with the cap's pompom, and without (once it has been given away).
+    for (const pom of [true, false]) {
+      SIGGA_FRAMES.forEach((f, i) => {
+        const m = paintedPlane(tex(`sigga-${f}-${pom}`, () => paintSigga(f, 801 + i, pom)), SIGGA_W, SIGGA_H, 0.5, 0);
+        m.visible = pom && f === 'idle';
+        this.frames.set(`${f}|${pom}`, m);
+        this.body.add(m);
+      });
+    }
     this.group.add(this.body);
   }
 
-  private frames = new Map<SiggaFrame, THREE.Object3D>();
-  private shown: SiggaFrame = 'idle';
+  /** Garments worn tonight. Socks = the long slide boost; pompom = the decoy. */
+  socks = true;
+  pompom = true;
+  /** Cat-attack hitbox scale (the Stubby boon makes it 0.75). */
+  hitScale = 1;
+
+  private frames = new Map<string, THREE.Object3D>();
+  private shown = 'idle|true';
 
   private show(f: SiggaFrame) {
-    if (f === this.shown) return;
+    const key = `${f}|${this.pompom}`;
+    if (key === this.shown) return;
     this.frames.get(this.shown)!.visible = false;
-    this.frames.get(f)!.visible = true;
-    this.shown = f;
+    this.frames.get(key)!.visible = true;
+    this.shown = key;
   }
 
   get height(): number {
@@ -178,8 +189,8 @@ export class Player {
     // --- Slide / brace / fast-fall.
     if (input.pressed.down && this.grounded && this.vx > 3 && !this.sliding) {
       this.sliding = true;
-      this.slideT = 0.62;
-      this.vx = Math.max(this.vx, ice ? ICE_SLIDE_SPEED : SLIDE_BOOST);
+      this.slideT = this.socks ? 0.62 : 0.42;
+      this.vx = Math.max(this.vx, ice ? ICE_SLIDE_SPEED : this.socks ? SLIDE_BOOST : SLIDE_BOOST - 1.4);
       ev.push('slide');
     }
     if (input.pressed.down && !this.grounded) this.vy = Math.min(this.vy, -16);

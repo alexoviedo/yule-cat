@@ -325,11 +325,11 @@ export function paintIce(): Painter {
   return p;
 }
 
-/** The farmhouse with the one lit window: 10 x 7.5 units at 51.2 px/unit. */
-export function paintHome(seed: number): Painter {
+/** A farmhouse with a door: 10 x 7.5 units at 51.2 px/unit. `lit` = warm window (a child saved). */
+export function paintHome(seed: number, lit = true): Painter {
   const p = new Painter(512, 384, seed);
   const ground = 380;
-  p.glow(170, 260, 140, 110, P.windowWarm, 0.3);
+  if (lit) p.glow(170, 260, 140, 110, P.windowWarm, 0.3);
   for (let i = 0; i < 260; i++) {
     const x = p.rand(50, 462);
     const top = 220 - Math.max(0, 1 - Math.abs(x - 256) / 206) * 150;
@@ -343,7 +343,7 @@ export function paintHome(seed: number): Painter {
       p.daub(x, y, p.rand(24, 60), p.rand(7, 15), Math.atan2(154, side * 220), mix(P.snowLit, P.snowWhite, p.rand(0, 0.8)), 0.95);
     }
   // Window and door.
-  for (let i = 0; i < 26; i++) p.daub(170 + p.rand(-24, 24), 270 + p.rand(-18, 18), 22, 10, p.rand(0, 3), mix(P.windowWarm, P.horizonGold, p.r()), 0.95, { dry: 0.1 });
+  for (let i = 0; i < 26; i++) p.daub(170 + p.rand(-24, 24), 270 + p.rand(-18, 18), 22, 10, p.rand(0, 3), lit ? mix(P.windowWarm, P.horizonGold, p.r()) : mix(P.nightBlue, P.skyTop, p.r()), 0.95, { dry: 0.1 });
   for (let i = 0; i < 18; i++) p.daub(330 + p.rand(-20, 20), 320 + p.rand(-50, 50), 30, 10, Math.PI / 2, mix(P.wood, P.woodShadow, p.r()), 0.95);
   p.grain(0.3);
   return p;
@@ -358,5 +358,32 @@ export function paintWoolBall(seed: number): Painter {
     p.daub(32 + Math.cos(a) * rr, 32 + Math.sin(a) * rr, p.rand(14, 26), p.rand(2, 4), a + Math.PI / 2, mix(P.woolBall, P.frost, p.rand(0, 0.5)), 0.9, { dry: 0.2, bristles: 3 });
   }
   p.stroke(34, 34, 50, 56, 3, P.woolBall, 0.9, { dry: 0, bend: 0.4 });
+  return p;
+}
+
+/** A paw print in the snow, seen from above: 0.9 x 0.9 units. */
+export function paintPawPrint(seed: number): Painter {
+  const p = new Painter(64, 64, seed);
+  const c = () => mix(P.snowShadow, P.catStreak, p.rand(0.2, 0.6));
+  for (let i = 0; i < 6; i++) p.daub(32 + p.rand(-4, 4), 40 + p.rand(-4, 4), 20, 9, p.rand(0, 3), c(), 0.7, { dry: 0.3 });
+  for (const [x, y] of [[16, 20], [27, 12], [39, 12], [50, 20]]) p.daub(x, y, 9, 7, p.rand(0, 3), c(), 0.75, { dry: 0.3, bristles: 3 });
+  return p;
+}
+
+/** Snow that tiles in both directions (the road in the midnight charge). */
+export function paintSnowTile(): Painter {
+  const W = 512;
+  const p = new Painter(W, W, 59);
+  p.fill(P.snowShadow);
+  for (let i = 0; i < 900; i++) {
+    const x = p.rand(0, W);
+    const y = p.rand(0, W);
+    const c = mix(mix(P.snowShadow, P.snowLit, p.r()), p.r() < 0.2 ? P.snowWhite : P.dusk, p.rand(0, 0.4));
+    for (const dy of [0, -W, W]) {
+      if (y + dy < -40 || y + dy > W + 40) continue;
+      wrapDaub(p, x, y + dy, p.rand(30, 110), p.rand(4, 12), p.rand(-0.06, 0.06), c, p.rand(0.4, 0.85), 0.6);
+    }
+  }
+  p.grain(0.35);
   return p;
 }

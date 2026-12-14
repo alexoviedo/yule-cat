@@ -8,7 +8,8 @@ import { Fx } from './fx';
 import { Audio } from './audio';
 import { createBot } from './bot';
 import { createSnow } from '../world/snow';
-import { CHECKPOINTS, FINISH, HIDE, phaseAt, type AttackKind } from './level';
+import { HIDE, NIGHT, phaseAt, type AttackKind } from './level';
+const CHECKPOINTS: number[] = [0];
 import { PALETTE } from '../config/palette';
 import { addPaperOverlay } from '../paint/overlay';
 import { enterFullscreen, fullscreenSupported, installTouchGuards, isFullscreen, maybeShowHomeScreenHint, onFirstGesture, onTap } from './mobile';
@@ -226,7 +227,7 @@ export async function startGame() {
 
     // Camera: Sigga in the left third, the Cat filling the right.
     const tele = cat.mode === 'tele';
-    const dist = player.hidden || cat.mode === 'search' ? 25 : tele ? 20.5 : 22;
+    const dist = player.hidden || cat.mode === 'search' ? 26 : tele ? 22.5 : 24;
     // Keep Sigga in the left third on any screen shape, including a phone held upright.
     const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist * camera.aspect;
     camTarget.set(-player.d + Math.min(6.5, halfWidth * 0.55), 4.3 + player.y * 0.35, dist);
@@ -242,7 +243,7 @@ export async function startGame() {
     stage.update(camera.position.x, time);
     snowCenter.set(camera.position.x, 8, -6);
     snow.update(snowCenter);
-    ui.hud({ health: player.health, wool, pompoms, courage });
+    ui.hud({ health: player.health, wool, courage, socks: player.socks, pompom: player.pompom, pompomReady: true, boons: [] });
 
     if (render) renderer.render(scene, camera);
   };
@@ -421,7 +422,7 @@ export async function startGame() {
         woolAtCheckpoint = wool;
       }
     }
-    if (player.d >= FINISH) win();
+    if (player.d >= NIGHT.length) win();
 
     // Audio mix.
     const gap = player.d - cat.d;

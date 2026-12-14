@@ -25,10 +25,66 @@ const CSS = `
 #ui .screen .go { margin-top: 1.8em; font-size: 18px; animation: pulse 1.4s infinite; }
 #ui .screen button { pointer-events: auto; margin-top: 1.4em; font: 18px Georgia, serif; color: #07122a; background: #e8f0fb; border: 0; border-radius: 10px; padding: 10px 22px; cursor: pointer; }
 @keyframes pulse { 50% { opacity: .45; } }
+#ui .hud .garments, #ui .hud .boons { font-size: 14px; opacity: .9; }
+#ui .hud .garments s { opacity: .45; }
+#ui .stop { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); font-size: 15px; font-style: italic; opacity: .85; text-shadow: 0 2px 8px #000a; white-space: nowrap; }
+#ui .tracks { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 26px); width: min(340px, 60vw); transform: translateX(-50%); display: none; text-align: center; font-size: 14px; }
+#ui .tracks.show { display: block; }
+#ui .tracks .bar { height: 12px; margin-top: 4px; border-radius: 7px; background: #ffffff22; border: 1px solid #ffffff55; overflow: hidden; }
+#ui .tracks .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffc21f, #d2302a); }
+#ui .panel { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(720px, 94vw); display: none; pointer-events: auto; text-align: center; background: #050d22e6; border: 1px solid #a9c6ea55; border-radius: 16px; padding: 12px 14px 14px; z-index: 8; }
+#ui .panel.show { display: block; }
+#ui .panel h3 { margin: 0 0 2px; font-weight: 400; font-size: clamp(18px, 3.4vw, 26px); }
+#ui .panel .sub { margin: 0 0 10px; font-size: 14px; opacity: .85; font-style: italic; }
+#ui .opts { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#ui .opts button { flex: 1 1 140px; max-width: 220px; min-height: 72px; font: 16px Georgia, serif; color: #e8f0fb; background: #1d4a8a66; border: 2px solid #a9c6ea77; border-radius: 14px; padding: 8px 10px; cursor: pointer; touch-action: manipulation; }
+#ui .opts button small { display: block; font-size: 12.5px; opacity: .85; margin-top: 3px; font-style: italic; }
+#ui .opts button.focus { border-color: #ffc21f; box-shadow: 0 0 14px #ffc21f66; }
+#ui .opts button.cost { border-color: #d2302aaa; }
+#ui .opts button:disabled { opacity: .35; }
+#ui .knit .track { position: relative; height: 34px; margin: 6px auto 10px; width: 86%; border-radius: 17px; background: #ffffff14; border: 1px solid #ffffff44; }
+#ui .knit .ring { position: absolute; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 3px solid #ffc21f; left: 70%; }
+#ui .knit .marker { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #f1ece0; box-shadow: 0 0 10px #fff8; }
+#ui .knit .stitches { display: flex; gap: 10px; justify-content: center; margin-bottom: 8px; font-size: 22px; }
+#ui .knit .stitches span { opacity: .3; }
+#ui .knit .stitches span.clean { opacity: 1; color: #ffe08a; }
+#ui .knit .stitches span.messy { opacity: 1; color: #a9c6ea; }
+#ui .knit .stitches span.miss { opacity: .7; color: #d2302a; }
+#ui .knit .tap { width: 150px; height: 84px; border-radius: 42px; font: 22px Georgia, serif; color: #050d22; background: #f1ece0; border: 0; touch-action: none; }
+#ui .knit .tap.on { background: #ffc21f; }
+#ui .boon .opts button { min-height: 92px; }
 #ui .rotate { display: none; position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); padding: 16px 22px; border-radius: 14px; background: #050d22dd; border: 1px solid #a9c6ea55; font-size: 18px; text-align: center; z-index: 9; }
 #ui .rotate b { display: block; font-size: 40px; font-weight: 400; animation: spin 2.4s ease-in-out infinite; }
 @keyframes spin { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) and (pointer: coarse) { #ui .rotate { display: block; } }
+@media (orientation: portrait) and (pointer: coarse) { #ui .hud .garments, #ui .hud .boons { font-size: 14px; opacity: .9; }
+#ui .hud .garments s { opacity: .45; }
+#ui .stop { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); font-size: 15px; font-style: italic; opacity: .85; text-shadow: 0 2px 8px #000a; white-space: nowrap; }
+#ui .tracks { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 26px); width: min(340px, 60vw); transform: translateX(-50%); display: none; text-align: center; font-size: 14px; }
+#ui .tracks.show { display: block; }
+#ui .tracks .bar { height: 12px; margin-top: 4px; border-radius: 7px; background: #ffffff22; border: 1px solid #ffffff55; overflow: hidden; }
+#ui .tracks .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffc21f, #d2302a); }
+#ui .panel { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(720px, 94vw); display: none; pointer-events: auto; text-align: center; background: #050d22e6; border: 1px solid #a9c6ea55; border-radius: 16px; padding: 12px 14px 14px; z-index: 8; }
+#ui .panel.show { display: block; }
+#ui .panel h3 { margin: 0 0 2px; font-weight: 400; font-size: clamp(18px, 3.4vw, 26px); }
+#ui .panel .sub { margin: 0 0 10px; font-size: 14px; opacity: .85; font-style: italic; }
+#ui .opts { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#ui .opts button { flex: 1 1 140px; max-width: 220px; min-height: 72px; font: 16px Georgia, serif; color: #e8f0fb; background: #1d4a8a66; border: 2px solid #a9c6ea77; border-radius: 14px; padding: 8px 10px; cursor: pointer; touch-action: manipulation; }
+#ui .opts button small { display: block; font-size: 12.5px; opacity: .85; margin-top: 3px; font-style: italic; }
+#ui .opts button.focus { border-color: #ffc21f; box-shadow: 0 0 14px #ffc21f66; }
+#ui .opts button.cost { border-color: #d2302aaa; }
+#ui .opts button:disabled { opacity: .35; }
+#ui .knit .track { position: relative; height: 34px; margin: 6px auto 10px; width: 86%; border-radius: 17px; background: #ffffff14; border: 1px solid #ffffff44; }
+#ui .knit .ring { position: absolute; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 3px solid #ffc21f; left: 70%; }
+#ui .knit .marker { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #f1ece0; box-shadow: 0 0 10px #fff8; }
+#ui .knit .stitches { display: flex; gap: 10px; justify-content: center; margin-bottom: 8px; font-size: 22px; }
+#ui .knit .stitches span { opacity: .3; }
+#ui .knit .stitches span.clean { opacity: 1; color: #ffe08a; }
+#ui .knit .stitches span.messy { opacity: 1; color: #a9c6ea; }
+#ui .knit .stitches span.miss { opacity: .7; color: #d2302a; }
+#ui .knit .tap { width: 150px; height: 84px; border-radius: 42px; font: 22px Georgia, serif; color: #050d22; background: #f1ece0; border: 0; touch-action: none; }
+#ui .knit .tap.on { background: #ffc21f; }
+#ui .boon .opts button { min-height: 92px; }
+#ui .rotate { display: block; } }
 #ui .top-right { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); display: flex; gap: 8px; pointer-events: auto; }
 #ui .top-right button { font: 14px Georgia, serif; color: #e8f0fb; background: #050d2299; border: 1px solid #a9c6ea55; border-radius: 10px; min-height: 44px; padding: 6px 12px; cursor: pointer; }
 .flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
@@ -65,9 +121,15 @@ export function createUI() {
     <div class="hud">
       <div class="hearts"><span>❄</span><span>❄</span><span>❄</span></div>
       <div class="wool">Wool <b>0</b></div>
-      <div class="poms">Pompoms <b>1</b></div>
       <div class="courage"><i></i></div>
+      <div class="garments"></div>
+      <div class="boons"></div>
     </div>
+    <div class="stop"></div>
+    <div class="tracks"><span class="tlabel">The Cat's tracks are coming</span><div class="bar"><i></i></div></div>
+    <div class="panel gift"><h3></h3><p class="sub"></p><div class="opts"></div></div>
+    <div class="panel knit"><h3>Knit!</h3><p class="sub">Tap as the yarn crosses the ring</p><div class="stitches"></div><div class="track"><div class="ring"></div><div class="marker"></div></div><button class="tap">KNIT</button></div>
+    <div class="panel boon"><h3>A Yule Lad steps out of the dark</h3><p class="sub">"Pick one, little one. It lasts the night."</p><div class="opts"></div></div>
     <div class="top-right"><button class="mute">Sound on</button><button class="fs">Full screen</button></div>
     <div class="prompt"></div>
     <div class="breath"><i></i></div>
@@ -75,7 +137,7 @@ export function createUI() {
     <div class="screen title show">
       <div>
         <h1>YULE CAT</h1>
-        <p>Night 1 · chase prototype. Run from the Cat, hide when it loses you, and get home.</p>
+        <p>Last Stitch · Run the Yule Cat's road to three farms. Knit something warm for each child before the Cat arrives, then reach home by dawn.</p>
         <p class="keys"></p>
         <div class="go">Tap or press any button to start</div>
       </div>
@@ -104,6 +166,7 @@ export function createUI() {
       $('.keys').textContent = KEYS[d];
     },
     showScreen(name: 'title' | 'pause' | 'end' | null) {
+      if (name) for (const n of ['gift', 'boon', 'knit']) $(`.panel.${n}`).classList.remove('show');
       for (const n of ['title', 'pause', 'end']) $(`.screen.${n}`).classList.toggle('show', n === name);
     },
     showEnd(title: string, text: string) {
@@ -111,13 +174,58 @@ export function createUI() {
       $('.end-text').innerHTML = text;
       this.showScreen('end');
     },
-    hud(s: { health: number; wool: number; pompoms: number; courage: number }) {
+    hud(s: { health: number; wool: number; courage: number; socks: boolean; pompom: boolean; pompomReady: boolean; boons: string[] }) {
       hearts.forEach((h, i) => h.classList.toggle('lost', i >= s.health));
       $('.wool b').textContent = String(s.wool);
-      $('.poms b').textContent = String(s.pompoms);
+      const g = `${s.socks ? 'Socks' : '<s>Socks</s>'} · ${s.pompom ? (s.pompomReady ? 'Pompom' : 'Pompom…') : '<s>Pompom</s>'}`;
+      if ($('.garments').innerHTML !== g) $('.garments').innerHTML = g;
+      const b = s.boons.join(' · ');
+      if ($('.boons').textContent !== b) $('.boons').textContent = b;
       $<HTMLElement>('.courage i').style.width = `${Math.round(s.courage)}%`;
       $('.courage').classList.toggle('full', s.courage >= 100);
     },
+    stop(text: string) {
+      $('.stop').textContent = text;
+    },
+    tracks(show: boolean, frac = 0, label = '') {
+      $('.tracks').classList.toggle('show', show);
+      $<HTMLElement>('.tracks i').style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+      if (label) $('.tlabel').textContent = label;
+    },
+    /** Shows a row of option buttons in a panel. Returns the buttons (for focus by keys/gamepad). */
+    options(panel: 'gift' | 'boon', title: string | null, sub: string | null, items: Array<{ id: string; label: string; sub: string; enabled?: boolean; cost?: boolean }>, onPick: (id: string) => void) {
+      const el = $(`.panel.${panel}`);
+      if (title !== null) el.querySelector('h3')!.textContent = title;
+      if (sub !== null) el.querySelector('.sub')!.textContent = sub;
+      const box = el.querySelector('.opts')!;
+      box.innerHTML = '';
+      const buttons = items.map((it) => {
+        const b = document.createElement('button');
+        b.innerHTML = `${it.label}<small>${it.sub}</small>`;
+        b.disabled = it.enabled === false;
+        if (it.cost) b.classList.add('cost');
+        onTap(b, () => {
+          if (!b.disabled) onPick(it.id);
+        });
+        box.appendChild(b);
+        return { id: it.id, el: b };
+      });
+      el.classList.add('show');
+      return buttons;
+    },
+    hidePanel(panel: 'gift' | 'boon' | 'knit') {
+      $(`.panel.${panel}`).classList.remove('show');
+    },
+    knit(show: boolean, marker = 0, ring = 0.7, stitches: Array<string | null> = []) {
+      const el = $('.panel.knit');
+      el.classList.toggle('show', show);
+      if (!show) return;
+      $<HTMLElement>('.knit .marker').style.left = `${marker * 100}%`;
+      $<HTMLElement>('.knit .ring').style.left = `${ring * 100}%`;
+      const html = stitches.map((s) => `<span class="${s ?? ''}">${s === 'miss' ? '✕' : '✿'}</span>`).join('');
+      if ($('.knit .stitches').innerHTML !== html) $('.knit .stitches').innerHTML = html;
+    },
+    knitButton: root.querySelector<HTMLButtonElement>('.knit .tap')!,
     breath(show: boolean, value: number) {
       $('.breath').classList.toggle('show', show);
       $<HTMLElement>('.breath i').style.width = `${Math.round(value * 100)}%`;

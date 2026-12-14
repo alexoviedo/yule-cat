@@ -3,8 +3,14 @@ import { PALETTE } from '../config/palette';
 import { makeHalo } from '../render/halo';
 import { paintedPlane } from '../paint/brush';
 import {
-  CAT_BODY, CAT_EAR, CAT_HEAD, CAT_JAW, CAT_MOUTH, CAT_PAW, paintCatBody, paintCatEar, paintCatHead, paintCatJaw, paintCatMouth, paintCatPaw, paintEyeGlow, paintStreak, type Region,
+  CAT_BODY, CAT_EAR, CAT_FRONT_LEG, CAT_HEAD, CAT_HIND_LEG, CAT_JAW, CAT_MOUTH, CAT_TAIL, EYE_POS, FRONT_LEG_H, JAW_HINGE, HIND_LEG_H,
+  paintCatBody, paintCatEar, paintCatHead, paintCatJaw, paintCatLeg, paintCatMouth, paintCatTail, paintEyeGlow, type Region,
 } from '../paint/creatures';
+
+/** The whole Cat is drawn a little smaller so its full body and tail fit the frame. */
+const CAT_SCALE = 0.9;
+const HEAD_X = 0.7;
+const HEAD_Y = 5.5;
 import { RUN_SPEED, HIDE, type AttackKind, type Phase } from './level';
 import type { Player } from './player';
 
@@ -74,75 +80,105 @@ export class Cat {
   private bodyGroup = new THREE.Group();
   private head = new THREE.Group();
   private jaw = new THREE.Group();
+  /** The near front leg: the swipe weapon. */
   private paw = new THREE.Group();
+  private tail = new THREE.Group();
+  private legFarFront = new THREE.Group();
+  private legFarHind = new THREE.Group();
+  private legNearHind = new THREE.Group();
+  private gait = 0;
+  private lastD = 0;
   private ears: THREE.Object3D[] = [];
   private earBase = [0, 0];
   private eye: THREE.Group;
   private eyeHalo: ReturnType<typeof makeHalo>;
-  private streaks: THREE.Object3D[] = [];
-  private streakBaseY: number[] = [];
   readonly shadow: THREE.Mesh;
+  /** Seconds the pompom decoy holds the Cat (Sausage-Swiper doubles it). */
+  decoyHold = 2.6;
+  /** Extra warning before each tell, shown as a ghost outline (Window-Peeper). */
+  preTell = 0;
+  private ghost = new THREE.Group();
+  private ghostHead!: THREE.Object3D;
+  private ghostPaw!: THREE.Object3D;
+  private ghostMats: THREE.MeshBasicMaterial[] = [];
   readonly beam: THREE.Group;
 
   constructor() {
     const plane = (pt: { texture(): THREE.Texture }, r: Region) =>
       paintedPlane(pt.texture(), r.x1 - r.x0, r.y1 - r.y0, -r.x0 / (r.x1 - r.x0), -r.y0 / (r.y1 - r.y0));
 
-    // Body: a painted mass of fur strokes, white at the shoulder, navy streaks at the tail.
+    // A whole cat, side on: tail and far legs behind the body, near legs and head in front.
+    this.tail.add(plane(paintCatTail(), CAT_TAIL));
+    this.tail.position.set(17.4, 7.2, -0.3);
+    const leg = (kind: 'front' | 'hind', near: boolean, x: number, z: number, seed: number) => {
+      const g = new THREE.Group();
+      g.add(plane(paintCatLeg(kind, near, seed), kind === 'front' ? CAT_FRONT_LEG : CAT_HIND_LEG));
+      g.position.set(x, kind === 'front' ? FRONT_LEG_H : HIND_LEG_H, z);
+      return g;
+    };
+    this.legFarFront = leg('front', false, 5.6, -0.25, 141);
+    this.legFarHind = leg('hind', false, 15.2, -0.25, 142);
+    this.legNearHind = leg('hind', true, 14.2, 0.1, 143);
+    this.paw = leg('front', true, 4.3, 0.25, 144);
     this.bodyGroup.add(plane(paintCatBody(), CAT_BODY));
-    const streakTex = [paintStreak(121, 7), paintStreak(122, 9), paintStreak(123, 6)].map((pt) => pt.texture());
-    for (let i = 0; i < 12; i++) {
-      const len = [7, 9, 6][i % 3];
-      const streak = paintedPlane(streakTex[i % 3], len, 0.8, 0, 0.5);
-      streak.position.set(19 + (i % 5) * 2.4, 5.2 + ((i * 0.61) % 6.0), -0.1);
-      streak.rotation.z = 0.22 - (i % 4) * 0.04;
-      this.streaks.push(streak);
-      this.streakBaseY.push(streak.position.y);
-      this.bodyGroup.add(streak);
-    }
-    this.root.add(this.bodyGroup);
+    this.root.add(this.tail, this.legFarFront, this.legFarHind, this.bodyGroup, this.legNearHind, this.paw);
 
     // Head (the mouth sits behind it and shows when the jaw drops).
-    this.head.position.set(3.0, 5.0, 0.2);
+    this.head.position.set(HEAD_X, HEAD_Y, 0.3);
     const mouth = plane(paintCatMouth(), CAT_MOUTH);
-    mouth.position.z = -0.05;
+    mouth.position.z = -0.06;
     const skull = plane(paintCatHead(), CAT_HEAD);
     const earNear = new THREE.Group();
     earNear.add(plane(paintCatEar(false, 131), CAT_EAR));
-    earNear.position.set(-1.0, 2.0, 0.02);
-    earNear.rotation.z = 0.25;
+    earNear.position.set(-0.55, 1.2, -0.02);
     const earFar = new THREE.Group();
     earFar.add(plane(paintCatEar(true, 132), CAT_EAR));
-    earFar.position.set(1.3, 2.2, -0.1);
-    earFar.rotation.z = -0.1;
+    earFar.position.set(0.75, 1.3, -0.1);
     this.ears = [earNear, earFar];
-    this.earBase = [0.25, -0.1];
-    this.head.add(mouth, earFar, skull, earNear);
+    this.earBase = [0.05, -0.12];
+    this.head.add(mouth, earFar, earNear, skull);
 
     // Lantern eye with slit pupil: the brightest thing in every frame.
     this.eye = new THREE.Group();
-    this.eye.position.set(-1.25, 0.55, 0.1);
-    const glow = paintedPlane(paintEyeGlow().texture(), 2.2, 1.5, 0.5, 0.5);
+    this.eye.position.set(EYE_POS[0], EYE_POS[1], 0.1);
+    const glow = paintedPlane(paintEyeGlow().texture(), 1.8, 1.2, 0.5, 0.5);
     glow.position.z = -0.02;
-    const eyeBall = ellipse(0.56, 0.36, new THREE.MeshBasicMaterial({ color: PALETTE.catEye }));
-    const pupil = ellipse(0.07, 0.3, mat(0x120a02));
+    const eyeBall = ellipse(0.48, 0.27, new THREE.MeshBasicMaterial({ color: PALETTE.catEye }));
+    eyeBall.rotation.z = 0.15;
+    const pupil = ellipse(0.06, 0.24, mat(0x120a02));
     pupil.position.z = 0.01;
     this.eye.add(glow, eyeBall, pupil);
-    this.eyeHalo = makeHalo(PALETTE.catEye, 2.8, 0.6);
+    this.eyeHalo = makeHalo(PALETTE.catEye, 2.4, 0.6);
     this.eyeHalo.sprite.position.set(0, 0, 0.2);
     this.eye.add(this.eyeHalo.sprite);
     this.head.add(this.eye);
 
-    // Jaw: pivots at the back of the mouth and opens downward at the front.
-    this.jaw.position.set(-0.6, -1.5, 0.08);
+    // Jaw: hinged at the back of the mouth, opening downward at the front.
+    this.jaw.position.set(JAW_HINGE[0], JAW_HINGE[1], -0.03);
     this.jaw.add(plane(paintCatJaw(), CAT_JAW));
     this.head.add(this.jaw);
+    this.head.scale.setScalar(1.12);
     this.root.add(this.head);
 
-    // Front paw: the swipe weapon.
-    this.paw.position.set(0.8, 0.9, 0.3);
-    this.paw.add(plane(paintCatPaw(), CAT_PAW));
-    this.root.add(this.paw);
+    // Ghost outline (Window-Peeper): pale copies of the head and paw in the strike pose.
+    const ghostOf = (src: THREE.Object3D) => {
+      const g = src.clone(true);
+      g.traverse((o) => {
+        if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
+          const old = o.material as THREE.MeshBasicMaterial;
+          const m = new THREE.MeshBasicMaterial({ map: old.map ?? null, color: PALETTE.frost, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+          if (o instanceof THREE.Sprite) o.visible = false;
+          else o.material = m;
+          this.ghostMats.push(m);
+        }
+      });
+      return g;
+    };
+    this.ghostHead = ghostOf(this.head);
+    this.ghostPaw = ghostOf(this.paw);
+    this.ghost.add(this.ghostHead, this.ghostPaw);
+    this.ghost.visible = false;
+    this.root.add(this.ghost);
 
     this.root.position.z = -1.6;
 
@@ -226,7 +262,8 @@ export class Cat {
             const kind = this.chooseAttack(phase);
             this.attack = { kind, t: 0, target: player.d, startD: this.d, hit: false, near: false, bracedTime: 0 };
             this.mode = 'tele';
-            this.modeT = 0;
+            // Window-Peeper: a ghost of the attack shows before the real tell.
+            this.modeT = -this.preTell;
             ev.push({ type: 'tele', kind });
           }
         }
@@ -253,13 +290,13 @@ export class Cat {
       case 'strike': {
         const a = this.attack!;
         const u = Math.min(1, this.modeT / STRIKE[a.kind]);
-        const pTop = player.y + player.height;
+        const pTop = player.y + player.height * player.hitScale;
 
         if (a.kind === 'swipe') {
           const reach = SWIPE_REACH * u;
           const inReach = gap >= -1 && gap <= reach + 0.6;
           if (inReach && !a.hit) {
-            if (player.y < 1.0 && !player.invulnerable && !player.hidden) {
+            if (player.y < 1.0 * player.hitScale && !player.invulnerable && !player.hidden) {
               a.hit = true;
               ev.push({ type: 'hit', knock: -4 });
             } else if (!a.near && gap <= SWIPE_REACH) {
@@ -284,7 +321,7 @@ export class Cat {
           if (u >= 1 && !a.hit) {
             ev.push({ type: 'land' });
             const dist = Math.abs(player.d - a.target);
-            if (dist < 2.8 && player.y < 1.6 && !player.invulnerable && !player.hidden) {
+            if (dist < 2.8 && player.y < 1.6 * player.hitScale && !player.invulnerable && !player.hidden) {
               a.hit = true;
               ev.push({ type: 'hit', knock: 4 });
             } else if (dist < 5.5) {
@@ -315,7 +352,7 @@ export class Cat {
       }
 
       case 'decoy':
-        if (this.modeT > 2.6) {
+        if (this.modeT > this.decoyHold) {
           this.mode = 'chase';
           this.modeT = 0;
           this.nextAttackIn = 1.2;
@@ -378,12 +415,30 @@ export class Cat {
     this.shadow.visible = this.pounceTarget !== null;
     if (this.pounceTarget !== null) {
       this.shadow.position.set(-this.pounceTarget, 0.04, 0.2);
-      const grow = this.mode === 'tele' ? Math.min(1, this.modeT / TELE.pounce) : 1;
+      const grow = this.mode === 'tele' ? Math.max(0, Math.min(1, this.modeT / TELE.pounce)) : 1;
       this.shadow.scale.set(2.8 * (0.4 + 0.6 * grow), 0.45 * (0.4 + 0.6 * grow), 1);
     }
 
     this.beam.visible = this.beamD !== null;
     if (this.beamD !== null) this.beam.position.set(-this.beamD, 0.25, 0.6);
+
+    // Window-Peeper ghost: visible during the extra warning, fading through the real tell.
+    const ga = this.attack;
+    const ghostOn = this.preTell > 0 && this.mode === 'tele' && ga !== null && this.modeT < TELE[ga.kind] * 0.7;
+    this.ghost.visible = ghostOn;
+    if (ghostOn && ga) {
+      const fade = this.modeT < 0 ? 0.55 + Math.sin(this.time * 18) * 0.1 : 0.55 * (1 - this.modeT / (TELE[ga.kind] * 0.7));
+      for (const m of this.ghostMats) m.opacity = fade;
+      this.ghostPaw.visible = ga.kind === 'swipe';
+      this.ghostHead.visible = ga.kind !== 'swipe';
+      if (ga.kind === 'swipe') {
+        this.ghostPaw.position.set(0.5, FRONT_LEG_H, 0.4);
+        this.ghostPaw.rotation.z = -1.1;
+        this.ghostPaw.scale.set(1, 2.4, 1);
+      } else if (ga.kind === 'bite') this.ghostHead.position.set(HEAD_X - 2.2, HEAD_Y - 2.4, 0.5);
+      else if (ga.kind === 'pounce') this.ghostHead.position.set(-(ga.target - this.d) + 2, 3.5, 0.5);
+      else this.ghostHead.position.set(HEAD_X - 0.6, HEAD_Y, 0.5);
+    }
 
     // Pose updates only 12 times a second: the Cat animates "on twos".
     this.poseClock += dt;
@@ -391,60 +446,83 @@ export class Cat {
     this.poseClock %= 1 / POSE_RATE;
     const t = this.time;
 
+    // Walk cycle from the distance travelled (diagonal pairs move together).
+    this.gait += Math.min(2, Math.abs(this.d - this.lastD)) * 0.42;
+    this.lastD = this.d;
+    const g = this.gait;
+    const walking = this.mode !== 'decoy' && this.mode !== 'offstage';
+    let stride = walking ? 0.42 : 0.05;
+
     // Defaults.
     let eyeScale = 1;
     let halo = 0.6 + Math.sin(t * 2) * 0.08;
     let jawOpen = 0.04;
     let headTilt = Math.sin(t * 1.3) * 0.03;
+    let headX = HEAD_X;
+    let headY = HEAD_Y + Math.abs(Math.sin(g)) * 0.15;
     let earFlat = 0;
     let coil = 1;
-    let pawX = 0.8;
-    let pawY = 0.9 + Math.abs(Math.sin(t * 6)) * 0.4 * (this.mode === 'chase' ? 1 : 0);
+    let pawRot: number | null = null;
+    let pawScale = 1;
+    let pawX = 4.3;
+    let frontRot: number | null = null;
+    let hindRot: number | null = null;
+    let tailRot = 0.05 + Math.sin(t * 2.1) * 0.12;
 
     const a = this.attack;
-    const teleU = a ? Math.min(1, this.modeT / TELE[a.kind]) : 0;
+    const teleU = a ? Math.max(0, Math.min(1, this.modeT / TELE[a.kind])) : 0;
     const strikeU = a ? Math.min(1, this.modeT / STRIKE[a.kind]) : 0;
 
     if (this.mode === 'tele' && a) {
       if (a.kind === 'swipe') {
         eyeScale = 1 + teleU * 0.6;
         halo = 0.7 + teleU * 1.3;
-        pawY = 0.9 + teleU * 2.2;
-        pawX = 1.8;
+        pawRot = -2.2 * teleU; // the paw rises, claws out
+        earFlat = teleU * 0.4;
       } else if (a.kind === 'bite') {
-        jawOpen = teleU * 0.65;
-        headTilt = -teleU * 0.18;
+        jawOpen = teleU * 0.7;
+        headTilt = -teleU * 0.2;
+        headY = HEAD_Y - teleU * 0.7;
         halo = 1.0;
       } else if (a.kind === 'pounce') {
-        coil = 1 - teleU * 0.18;
+        coil = 1 - teleU * 0.2;
         earFlat = teleU;
         halo = 1.1;
+        stride = 0.05;
+        tailRot = 0.3 + Math.sin(t * 9) * 0.15; // the tail lashes
       } else if (a.kind === 'gust') {
         headTilt = -teleU * 0.3;
-        jawOpen = teleU * 0.3;
+        jawOpen = teleU * 0.35;
+        stride = 0.05;
       }
     } else if (this.mode === 'strike' && a) {
       if (a.kind === 'swipe') {
-        pawX = 0.8 - SWIPE_REACH * strikeU;
-        pawY = 0.7;
+        pawRot = -2.2 + 1.1 * strikeU; // sweeps forward and down, smeared long
+        pawScale = 1 + 1.4 * strikeU;
+        pawX = 4.3 - 3.8 * strikeU;
         eyeScale = 1.45;
         halo = 1.9;
       } else if (a.kind === 'bite') {
-        jawOpen = 0.65 * (1 - strikeU) + 0.05;
+        jawOpen = 0.7 * (1 - strikeU) + 0.05;
         headTilt = 0.12;
+        headX = HEAD_X - 2.2 * (1 - Math.abs(strikeU * 2 - 1));
+        headY = HEAD_Y - 0.8 - 1.8 * (1 - Math.abs(strikeU * 2 - 1));
       } else if (a.kind === 'pounce') {
         earFlat = 1;
-        pawX = -1.5;
-        pawY = 1.6;
+        frontRot = -1.0;
+        hindRot = 0.9;
+        tailRot = -0.2;
       } else if (a.kind === 'gust') {
         jawOpen = 0.5;
         headTilt = -0.1;
+        stride = 0.05;
       }
     } else if (this.mode === 'decoy') {
-      pawX = -1.5 + Math.sin(t * 12) * 1.2;
-      pawY = 0.6 + Math.abs(Math.sin(t * 12)) * 0.8;
+      pawRot = -1.2 + Math.sin(t * 12) * 0.5;
       headTilt = 0.15;
+      headY = HEAD_Y - 0.9;
       eyeScale = 1.3;
+      tailRot = 0.2 + Math.sin(t * 6) * 0.2;
     } else if (this.mode === 'search') {
       headTilt = 0.1 + Math.sin(t * 1.25) * 0.08;
       halo = 1.3;
@@ -454,15 +532,18 @@ export class Cat {
     this.eyeHalo.strength.value = halo;
     this.jaw.rotation.z = jawOpen;
     this.head.rotation.z = headTilt;
+    this.head.position.set(headX, headY, 0.3);
     this.ears[0].rotation.z = this.earBase[0] - earFlat * 0.9;
     this.ears[1].rotation.z = this.earBase[1] - earFlat * 0.9;
-    this.root.scale.set(1 / coil, coil, 1);
-    this.paw.position.set(pawX, pawY, 0.3);
-
-    // The streaks of the body flutter like a blizzard.
-    this.streaks.forEach((s, i) => {
-      s.position.y = this.streakBaseY[i] + Math.sin(t * 5 + i * 1.7) * 0.25;
-      s.rotation.z = 0.22 - (i % 4) * 0.04 + Math.sin(t * 3 + i) * 0.04;
-    });
+    this.root.scale.set(CAT_SCALE / coil, CAT_SCALE * coil, CAT_SCALE);
+    this.tail.rotation.z = tailRot;
+    const sw = Math.sin(g) * stride;
+    // Stalking stance: the near forepaw reaches forward, the far one trails.
+    this.paw.rotation.z = pawRot ?? frontRot ?? sw - 0.12;
+    this.paw.scale.set(1, pawScale, 1);
+    this.paw.position.x = pawX;
+    this.legFarFront.rotation.z = frontRot ?? -sw + 0.12;
+    this.legNearHind.rotation.z = hindRot ?? -sw * 0.9;
+    this.legFarHind.rotation.z = hindRot ?? sw * 0.9;
   }
 }
