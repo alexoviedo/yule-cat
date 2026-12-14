@@ -1,6 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { PALETTE } from '../config/palette';
 import { makeHalo } from '../render/halo';
+import { paintedPlane } from '../paint/brush';
+import {
+  CAT_BODY, CAT_EAR, CAT_HEAD, CAT_JAW, CAT_MOUTH, CAT_PAW, paintCatBody, paintCatEar, paintCatHead, paintCatJaw, paintCatMouth, paintCatPaw, paintEyeGlow, paintStreak, type Region,
+} from '../paint/creatures';
 import { RUN_SPEED, HIDE, type AttackKind, type Phase } from './level';
 import type { Player } from './player';
 
@@ -45,14 +49,6 @@ function ellipse(rx: number, ry: number, material: THREE.Material) {
   return m;
 }
 
-function triangle(points: [number, number][], material: THREE.Material) {
-  const s = new THREE.Shape();
-  s.moveTo(...points[0]);
-  for (const p of points.slice(1)) s.lineTo(...p);
-  s.closePath();
-  return new THREE.Mesh(new THREE.ShapeGeometry(s), material);
-}
-
 /**
  * The Yule Cat, chase-prototype version: flat shapes in the reference
  * composition (head and paw at the front, body trailing away as streaks).
@@ -79,98 +75,73 @@ export class Cat {
   private head = new THREE.Group();
   private jaw = new THREE.Group();
   private paw = new THREE.Group();
-  private ears: THREE.Mesh[] = [];
+  private ears: THREE.Object3D[] = [];
+  private earBase = [0, 0];
   private eye: THREE.Group;
   private eyeHalo: ReturnType<typeof makeHalo>;
-  private streaks: THREE.Mesh[] = [];
+  private streaks: THREE.Object3D[] = [];
   private streakBaseY: number[] = [];
   readonly shadow: THREE.Mesh;
   readonly beam: THREE.Group;
 
   constructor() {
-    const fur = mat(PALETTE.catFur);
-    const furLit = mat(PALETTE.catFurLit);
-    const rim = mat(PALETTE.catRim, 0.55);
-    const muzzle = mat(0x8fa6c8);
+    const plane = (pt: { texture(): THREE.Texture }, r: Region) =>
+      paintedPlane(pt.texture(), r.x1 - r.x0, r.y1 - r.y0, -r.x0 / (r.x1 - r.x0), -r.y0 / (r.y1 - r.y0));
 
-    // Body: overlapping dark masses that break into streaks toward the tail.
-    const masses: Array<[number, number, number, number]> = [
-      [7, 3.4, 5.2, 3.6],
-      [11.5, 3.8, 5.4, 3.3],
-      [16, 4.2, 4.8, 2.8],
-    ];
-    for (const [x, y, rx, ry] of masses) {
-      const r = ellipse(rx + 0.25, ry + 0.25, rim);
-      r.position.set(x, y + 0.1, -0.05);
-      const m = ellipse(rx, ry, fur);
-      m.position.set(x, y, 0);
-      this.bodyGroup.add(r, m);
-    }
-    for (let i = 0; i < 14; i++) {
-      const len = 5 + (i % 4) * 2.2;
-      const streak = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.35 + (i % 3) * 0.2), i % 3 === 0 ? furLit : fur);
-      streak.position.set(14 + (i % 5) * 2.6 + len / 2, 1.5 + (i * 0.47) % 5.5, -0.1);
-      streak.rotation.z = 0.12 - (i % 4) * 0.05;
+    // Body: a painted mass of fur strokes, white at the shoulder, navy streaks at the tail.
+    this.bodyGroup.add(plane(paintCatBody(), CAT_BODY));
+    const streakTex = [paintStreak(121, 7), paintStreak(122, 9), paintStreak(123, 6)].map((pt) => pt.texture());
+    for (let i = 0; i < 12; i++) {
+      const len = [7, 9, 6][i % 3];
+      const streak = paintedPlane(streakTex[i % 3], len, 0.8, 0, 0.5);
+      streak.position.set(19 + (i % 5) * 2.4, 5.2 + ((i * 0.61) % 6.0), -0.1);
+      streak.rotation.z = 0.22 - (i % 4) * 0.04;
       this.streaks.push(streak);
       this.streakBaseY.push(streak.position.y);
       this.bodyGroup.add(streak);
     }
-    // Hind leg mass and front leg.
-    const leg = ellipse(1.3, 2.6, fur);
-    leg.position.set(4.2, 1.8, 0.05);
-    this.bodyGroup.add(leg);
     this.root.add(this.bodyGroup);
 
-    // Head.
-    this.head.position.set(3.3, 5.2, 0.2);
-    const headRim = ellipse(3.35, 3.0, rim);
-    headRim.position.set(0.1, 0.12, -0.05);
-    const skull = ellipse(3.1, 2.75, furLit);
-    const cheek = ellipse(1.6, 1.25, muzzle);
-    cheek.position.set(-1.9, -0.9, 0.05);
-    this.head.add(headRim, skull, cheek);
-    const earL = triangle([[-2.4, 1.6], [-1.1, 4.4], [-0.2, 2.2]], furLit);
-    const earR = triangle([[0.4, 2.3], [1.8, 4.7], [2.7, 1.7]], fur);
-    this.ears = [earL, earR];
-    this.head.add(earL, earR);
+    // Head (the mouth sits behind it and shows when the jaw drops).
+    this.head.position.set(3.0, 5.0, 0.2);
+    const mouth = plane(paintCatMouth(), CAT_MOUTH);
+    mouth.position.z = -0.05;
+    const skull = plane(paintCatHead(), CAT_HEAD);
+    const earNear = new THREE.Group();
+    earNear.add(plane(paintCatEar(false, 131), CAT_EAR));
+    earNear.position.set(-1.0, 2.0, 0.02);
+    earNear.rotation.z = 0.25;
+    const earFar = new THREE.Group();
+    earFar.add(plane(paintCatEar(true, 132), CAT_EAR));
+    earFar.position.set(1.3, 2.2, -0.1);
+    earFar.rotation.z = -0.1;
+    this.ears = [earNear, earFar];
+    this.earBase = [0.25, -0.1];
+    this.head.add(mouth, earFar, skull, earNear);
 
-    // Lantern eye with slit pupil.
+    // Lantern eye with slit pupil: the brightest thing in every frame.
     this.eye = new THREE.Group();
     this.eye.position.set(-1.25, 0.55, 0.1);
-    const eyeBall = ellipse(0.62, 0.42, new THREE.MeshBasicMaterial({ color: PALETTE.catEye }));
-    const pupil = ellipse(0.08, 0.36, mat(0x120a02));
+    const glow = paintedPlane(paintEyeGlow().texture(), 2.2, 1.5, 0.5, 0.5);
+    glow.position.z = -0.02;
+    const eyeBall = ellipse(0.56, 0.36, new THREE.MeshBasicMaterial({ color: PALETTE.catEye }));
+    const pupil = ellipse(0.07, 0.3, mat(0x120a02));
     pupil.position.z = 0.01;
-    this.eye.add(eyeBall, pupil);
-    this.eyeHalo = makeHalo(PALETTE.catEye, 3.2, 0.7);
+    this.eye.add(glow, eyeBall, pupil);
+    this.eyeHalo = makeHalo(PALETTE.catEye, 2.8, 0.6);
     this.eyeHalo.sprite.position.set(0, 0, 0.2);
     this.eye.add(this.eyeHalo.sprite);
     this.head.add(this.eye);
 
     // Jaw: pivots at the back of the mouth and opens downward at the front.
     this.jaw.position.set(-0.6, -1.5, 0.08);
-    const mouth = ellipse(1.6, 0.55, mat(0x5a1424));
-    mouth.position.set(-1.3, 0.25, -0.01);
-    const jawBone = ellipse(1.8, 0.6, fur);
-    jawBone.position.set(-1.4, -0.25, 0);
-    this.jaw.add(mouth, jawBone);
-    for (let i = 0; i < 4; i++) {
-      const tooth = triangle([[0, 0], [0.12, -0.32], [0.24, 0]], mat(0xeef4ff));
-      tooth.position.set(-2.6 + i * 0.55, 0.62, 0.02);
-      this.jaw.add(tooth);
-    }
+    this.jaw.add(plane(paintCatJaw(), CAT_JAW));
     this.head.add(this.jaw);
     this.root.add(this.head);
 
     // Front paw: the swipe weapon.
     this.paw.position.set(0.8, 0.9, 0.3);
-    const pawRim = ellipse(1.55, 0.95, rim);
-    pawRim.position.z = -0.02;
-    this.paw.add(pawRim, ellipse(1.4, 0.82, furLit));
-    for (let i = 0; i < 3; i++) {
-      const claw = triangle([[0, 0], [-0.45, -0.15], [0, -0.3]], mat(0xeef4ff));
-      claw.position.set(-1.25, 0.25 - i * 0.28, 0.02);
-      this.paw.add(claw);
-    }
+    this.paw.add(plane(paintCatPaw(), CAT_PAW));
     this.root.add(this.paw);
 
     this.root.position.z = -1.6;
@@ -422,7 +393,7 @@ export class Cat {
 
     // Defaults.
     let eyeScale = 1;
-    let halo = 0.7 + Math.sin(t * 2) * 0.08;
+    let halo = 0.6 + Math.sin(t * 2) * 0.08;
     let jawOpen = 0.04;
     let headTilt = Math.sin(t * 1.3) * 0.03;
     let earFlat = 0;
@@ -436,18 +407,18 @@ export class Cat {
 
     if (this.mode === 'tele' && a) {
       if (a.kind === 'swipe') {
-        eyeScale = 1 + teleU * 0.8;
-        halo = 0.8 + teleU * 2.4;
+        eyeScale = 1 + teleU * 0.6;
+        halo = 0.7 + teleU * 1.3;
         pawY = 0.9 + teleU * 2.2;
         pawX = 1.8;
       } else if (a.kind === 'bite') {
         jawOpen = teleU * 0.65;
         headTilt = -teleU * 0.18;
-        halo = 1.2;
+        halo = 1.0;
       } else if (a.kind === 'pounce') {
         coil = 1 - teleU * 0.18;
         earFlat = teleU;
-        halo = 1.4;
+        halo = 1.1;
       } else if (a.kind === 'gust') {
         headTilt = -teleU * 0.3;
         jawOpen = teleU * 0.3;
@@ -456,8 +427,8 @@ export class Cat {
       if (a.kind === 'swipe') {
         pawX = 0.8 - SWIPE_REACH * strikeU;
         pawY = 0.7;
-        eyeScale = 1.6;
-        halo = 2.8;
+        eyeScale = 1.45;
+        halo = 1.9;
       } else if (a.kind === 'bite') {
         jawOpen = 0.65 * (1 - strikeU) + 0.05;
         headTilt = 0.12;
@@ -476,22 +447,22 @@ export class Cat {
       eyeScale = 1.3;
     } else if (this.mode === 'search') {
       headTilt = 0.1 + Math.sin(t * 1.25) * 0.08;
-      halo = 1.6;
+      halo = 1.3;
     }
 
     this.eye.scale.setScalar(eyeScale);
     this.eyeHalo.strength.value = halo;
     this.jaw.rotation.z = jawOpen;
     this.head.rotation.z = headTilt;
-    this.ears[0].rotation.z = earFlat * 0.6;
-    this.ears[1].rotation.z = earFlat * 0.6;
+    this.ears[0].rotation.z = this.earBase[0] - earFlat * 0.9;
+    this.ears[1].rotation.z = this.earBase[1] - earFlat * 0.9;
     this.root.scale.set(1 / coil, coil, 1);
     this.paw.position.set(pawX, pawY, 0.3);
 
     // The streaks of the body flutter like a blizzard.
     this.streaks.forEach((s, i) => {
       s.position.y = this.streakBaseY[i] + Math.sin(t * 5 + i * 1.7) * 0.25;
-      s.rotation.z = 0.12 - (i % 4) * 0.05 + Math.sin(t * 3 + i) * 0.04;
+      s.rotation.z = 0.22 - (i % 4) * 0.04 + Math.sin(t * 3 + i) * 0.04;
     });
   }
 }

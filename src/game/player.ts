@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { PALETTE } from '../config/palette';
+import { paintedPlane } from '../paint/brush';
+import { SIGGA_FRAMES, SIGGA_H, SIGGA_W, paintSigga, type SiggaFrame } from '../paint/creatures';
 import { OBSTACLES, PLATFORMS, RUN_SPEED, HIDE, onIce, inHideZone } from './level';
 import type { ControlFrame } from './controls';
 
@@ -44,24 +45,26 @@ export class Player {
 
   readonly group = new THREE.Group();
   private body = new THREE.Group();
-  private parts: THREE.Mesh[] = [];
 
   constructor() {
-    const mat = (c: number) => new THREE.MeshBasicMaterial({ color: c });
-    const coat = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.55, 4, 10), mat(PALETTE.wool));
-    coat.position.y = 0.66;
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.6, 12), mat(PALETTE.wool));
-    skirt.position.y = 0.36;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10), mat(PALETTE.skin));
-    head.position.y = 1.2;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.48, 12), mat(PALETTE.capRed));
-    cap.position.set(0.08, 1.45, 0);
-    cap.rotation.z = -0.5;
-    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mat(0xf4f8ff));
-    pom.position.set(0.3, 1.6, 0);
-    this.parts = [coat, skirt, head, cap, pom];
-    this.body.add(...this.parts);
+    // Painted frames (one plane each; exactly one is visible).
+    SIGGA_FRAMES.forEach((f, i) => {
+      const m = paintedPlane(paintSigga(f, 801 + i).texture(), SIGGA_W, SIGGA_H, 0.5, 0);
+      m.visible = f === 'idle';
+      this.frames.set(f, m);
+      this.body.add(m);
+    });
     this.group.add(this.body);
+  }
+
+  private frames = new Map<SiggaFrame, THREE.Object3D>();
+  private shown: SiggaFrame = 'idle';
+
+  private show(f: SiggaFrame) {
+    if (f === this.shown) return;
+    this.frames.get(this.shown)!.visible = false;
+    this.frames.get(f)!.visible = true;
+    this.shown = f;
   }
 
   get height(): number {
@@ -274,13 +277,18 @@ export class Player {
     // Face the direction of travel: forward (left on screen) is the default.
     this.group.scale.x = this.vx < -0.5 ? -1 : 1;
 
-    if (this.sliding || this.braced || this.crawling) {
-      this.body.rotation.z = this.sliding ? -1.2 : this.crawling ? 0.35 : 0;
-      this.body.scale.set(1, this.sliding ? 1 : 0.55, 1);
-      this.body.position.y = this.sliding ? 0.3 : 0;
+    let frame: SiggaFrame = 'idle';
+    if (this.sliding) frame = 'slide';
+    else if (this.braced) frame = 'brace';
+    else if (this.crawling) frame = 'crawl';
+    else if (!this.grounded) frame = this.vy > 0 ? 'jump' : 'fall';
+    else if (speed > 0.8) frame = `run${Math.floor((this.runPhase / (Math.PI * 2)) * 6) % 6}` as SiggaFrame;
+    this.show(frame);
+    this.body.rotation.z = 0;
+    if (frame === 'slide' || frame === 'brace' || frame === 'crawl') {
+      this.body.scale.set(1, 1, 1);
+      this.body.position.y = 0;
     } else {
-      const lean = this.grounded ? Math.min(speed / RUN_SPEED, 1.4) * 0.22 : 0.1;
-      this.body.rotation.z = lean;
       this.body.scale.set(1 + this.squash * 0.5, 1 - this.squash, 1);
       this.body.position.y = bob;
     }

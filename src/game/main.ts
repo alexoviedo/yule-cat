@@ -10,6 +10,7 @@ import { createBot } from './bot';
 import { createSnow } from '../world/snow';
 import { CHECKPOINTS, FINISH, HIDE, phaseAt, type AttackKind } from './level';
 import { PALETTE } from '../config/palette';
+import { addPaperOverlay } from '../paint/overlay';
 import { enterFullscreen, fullscreenSupported, installTouchGuards, isFullscreen, maybeShowHomeScreenHint, onFirstGesture, onTap } from './mobile';
 
 const params = new URLSearchParams(location.search);
@@ -46,7 +47,8 @@ export async function startGame() {
   // --- World.
   const stage = createStage(scene);
   const snow = createSnow();
-  snow.setCount(params.has('bot') ? 1500 : 6000);
+  snow.setCount(params.has('bot') ? 1500 : matchMedia('(pointer: coarse)').matches ? 3500 : 6000);
+  addPaperOverlay();
   scene.add(snow.object);
   const player = new Player();
   scene.add(player.group);
@@ -121,6 +123,13 @@ export async function startGame() {
     audio.start();
     ui.showScreen(null);
     state = 'play';
+    const at = Number(params.get('at') ?? 0);
+    if (at > 0 && player.d === 0) {
+      // Test switch: start part-way through the night.
+      player.resetAt(at);
+      checkpointD = at;
+      hideTriggered = at > HIDE.trigger;
+    }
     cat.enterChase(player.d - 20);
     audio.roar();
     fx.shake(0.6);
@@ -434,16 +443,30 @@ export async function startGame() {
       return controls.last;
     },
     get progress() {
-      return { d: +player.d.toFixed(1), gap: +(player.d - cat.d).toFixed(1), health: player.health, wool, hits: stats.hits, near: stats.nearMisses, catches: stats.catches, time: +stats.time.toFixed(1), cat: cat.mode };
+      return { attack: cat.attack?.kind ?? null, modeT: +cat.modeT.toFixed(2), d: +player.d.toFixed(1), gap: +(player.d - cat.d).toFixed(1), health: player.health, wool, hits: stats.hits, near: stats.nearMisses, catches: stats.catches, time: +stats.time.toFixed(1), cat: cat.mode };
     },
   };
   (window as unknown as { __yule: unknown }).__yule = api;
 
+  document.getElementById('loading')?.remove();
+
   if (!params.has('manual')) {
     const timer = new THREE.Timer();
+    // Adaptive resolution: if frames keep running long, lower the pixel ratio (never raise it again).
+    let ratio = Math.min(devicePixelRatio, 2);
+    let slowT = 0;
+    let avg = 1 / 60;
     renderer.setAnimationLoop((t) => {
       timer.update(t);
-      step(Math.min(timer.getDelta(), 1 / 20));
+      const raw = timer.getDelta();
+      avg += (raw - avg) * 0.05;
+      slowT = avg > 1 / 50 && state === 'play' ? slowT + raw : 0;
+      if (slowT > 2 && ratio > 1) {
+        ratio = Math.max(1, ratio - 0.25);
+        renderer.setPixelRatio(ratio);
+        slowT = 0;
+      }
+      step(Math.min(raw, 1 / 20));
     });
   }
 }

@@ -3,7 +3,7 @@
 // slow, but it catches shader errors and shows what the frame looks like.
 //
 // Setup (once per sandbox):   npm i --no-save playwright && npx playwright install chromium
-// Optional env: SIZE=844x390 (viewport), TOUCH=1 (mobile emulation, shows touch buttons).
+// Optional env: UNTIL='y.progress.cat === "tele"' (step until true), SIZE=844x390 (viewport), TOUCH=1 (mobile emulation, shows touch buttons).
 // Run (with `npm run preview` serving on 4173):
 //   node scripts/screenshot.mjs "http://localhost:4173/?manual&hud=0&tier=high&webgl" shot.png
 //   node scripts/screenshot.mjs "http://localhost:4173/?manual&hud=0&tier=high" shot.png webgpu
@@ -29,7 +29,19 @@ page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
 await page.goto(url);
 await page.waitForFunction(() => window.__yule, null, { timeout: 60000 });
 console.log('backend:', await page.evaluate(() => window.__yule.backend));
-for (let i = 0; i < Number(frames); i++) await page.evaluate(() => window.__yule.step(1 / 30));
+for (let i = 0; i < Number(frames); i++) await page.evaluate(() => window.__yule.step(1 / 30, false));
+// Optional env UNTIL: a JS expression over `y` (= window.__yule) to keep stepping until true.
+if (process.env.UNTIL) {
+  const ok = await page.evaluate((expr) => {
+    const test = new Function('y', `return (${expr})`);
+    for (let i = 0; i < 20000; i++) {
+      if (test(window.__yule)) return true;
+      window.__yule.step(1 / 60, false);
+    }
+    return false;
+  }, process.env.UNTIL);
+  console.log('until:', ok);
+}
 
 const dataUrl = await page.evaluate(async () => {
   window.__yule.step(1 / 30);

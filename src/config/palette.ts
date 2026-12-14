@@ -40,4 +40,41 @@ export const PALETTE = {
   catFur: 0x0a1226,
   catFurLit: 0x24375e,
   catRim: 0xdcebff,
+
+  // Gouache night (the painted look, matched to the "YULE CAT" reference)
+  skyTop: 0x040a1c,
+  skyMid: 0x0e2f66,
+  skyLow: 0x2a63a8,
+  horizonRose: 0xe59a86,
+  mountainFar: 0x1b3c74,
+  mountainLit: 0x7d9fd2,
+  hillDark: 0x0c2552,
+  bush: 0x163b74,
+  houseDark: 0x0a1630,
+  snowWhite: 0xeef3fb,
+  fairyRed: 0xe0453a,
+  fairyGreen: 0x4fae6a,
+
+  // The Cat's painted fur
+  furWhite: 0xf5f7fc,
+  furCream: 0xebe2cd,
+  furBlue: 0xa3b9dc,
+  furShade: 0x5b79aa,
+  furDeep: 0x26457a,
+  catStreak: 0x0a1736,
+  mouthRed: 0xa02532,
+  mouthDeep: 0x420d1c,
+  tooth: 0xf6f1e4,
+  nose: 0xd8877f,
+
+  // Sigga and props
+  tunic: 0x9a2834,
+  trousers: 0x262244,
+  boots: 0x2e1f24,
+  pompom: 0xf6f4ee,
+  hay: 0x8a7a62,
+  hayLit: 0xcdb78c,
+  fish: 0x8a97ab,
+  ice: 0xbfe8ff,
+  woolBall: 0xf1ece0,
 } as const;
