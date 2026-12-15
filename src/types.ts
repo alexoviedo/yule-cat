@@ -143,7 +143,24 @@ export interface CatAttackState {
   pounceTargetX: number;
 }
 
+export type FarmChallengeKind = 'knit' | 'untangle' | 'shutters' | 'candles';
+
+/** State of the non-knit farm challenges (untangle / shutters / candle relay). */
+export interface FarmChallengeState {
+  kind: FarmChallengeKind;
+  step: number; // knots hit / shutters closed / candles lit so far
+  total: number;
+  cursor: number; // 0..1 sweep position (untangle thread, shutter eye) or candle index 0..3
+  dir: 1 | -1;
+  targets: number[]; // knot positions, or the candle order
+  closed: boolean[]; // shutters closed
+  misses: number;
+  hint: string;
+}
+
 export interface FarmBeatState {
+  challenge: FarmChallengeKind;
+  chal: FarmChallengeState | null;
   stopIndex: number; // 1, 2, or 3
   farmName: string;
   childName: string;

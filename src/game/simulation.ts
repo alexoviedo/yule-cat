@@ -1,4 +1,5 @@
 import type {
+  FarmChallengeKind,
   BoonId,
   CatAttackType,
   CatState,
@@ -39,6 +40,8 @@ export interface StartRunOptions {
   seed?: number;
   startStop?: number;
   startPhase?: 'road' | 'farm' | 'yule_lad' | 'midnight';
+  /** QA only: force a set piece on the starting stop */
+  forceSetPiece?: SetPieceKind;
 }
 
 interface StopCheckpoint {
@@ -146,6 +149,8 @@ export class LastStitchSimulation {
   private skidCooldown = 0;
   private setPieceSegments: SetPieceSegment[] = [];
   private setPiecePlan: Partial<Record<number, SetPieceKind>> = {};
+  private farmChallengePlan: FarmChallengeKind[] = ['knit', 'knit', 'knit'];
+  private farmSeed = 1;
   private setPieceAnnounced = new Set<number>();
   private setPiece: SetPieceState | null = null;
   private hideNoticeCooldown = 0;
@@ -221,12 +226,23 @@ export class LastStitchSimulation {
       }
     }
     this.setPiecePlan = { [stops[0]]: kinds[0], [stops[1]]: kinds[1] };
+    // Farm challenges: stop 1 teaches the knit rhythm; stops 2 and 3 get two different new ones
+    const extras: FarmChallengeKind[] = ['untangle', 'shutters', 'candles'];
+    for (let i = extras.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [extras[i], extras[j]] = [extras[j], extras[i]];
+    }
+    this.farmChallengePlan = ['knit', extras[0], extras[1]];
+    this.farmSeed = Math.floor(this.rng() * 1e6) + 1;
   }
 
   public startRun(save: SaveData, options?: StartRunOptions): void {
     this.rng = createMulberry32(options?.seed ?? Math.floor(Math.random() * 1e9));
     this.spawner = new RoadChunkSpawner(this.rng);
     this.planSetPieces();
+    if (options?.forceSetPiece) {
+      this.setPiecePlan = { [options.startStop ?? 1]: options.forceSetPiece };
+    }
     this.streak = 0;
     this.orbitTimer = 0;
     this.slickTrails = [];
@@ -529,7 +545,9 @@ export class LastStitchSimulation {
       this.upgrades.knit_rhythm,
       this.cat.leash,
       diffCfg,
-      this.adaptiveHelpActive
+      this.adaptiveHelpActive,
+      this.farmChallengePlan[Math.max(0, Math.min(2, this.stopIndex - 1))] ?? 'knit',
+      this.farmSeed
     );
     if (isRetry && this.adaptiveHelpActive) {
       this.showBanner('The Cat seems tired.', 2.4);

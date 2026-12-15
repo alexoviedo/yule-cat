@@ -1921,3 +1921,22 @@ html.reduce-motion *::after {
   z-index: 6;
 }
 .hide-cue.now { color: #fff2c0; background: rgba(120, 50, 10, 0.8); border-color: rgba(255, 190, 80, 0.9); animation: streak-pop 0.4s ease-out infinite alternate; }
+
+/* --- Batch 3: rotating farm challenges --- */
+.chal-title { text-align: center; font-weight: 800; letter-spacing: 0.06em; color: #ffe3a0; font-size: 13px; margin-bottom: 2px; }
+.chal-strip { width: min(520px, 92%); margin: 0 auto 6px; }
+.chal-track { position: relative; height: 34px; border-radius: 17px; background: rgba(8, 16, 30, 0.7); border: 1px solid rgba(255, 215, 140, 0.35); }
+.chal-cursor { position: absolute; top: 3px; width: 6px; height: 28px; margin-left: -3px; border-radius: 3px; background: #fff2b0; box-shadow: 0 0 10px rgba(255, 230, 140, 0.9); }
+.chal-knot { position: absolute; top: 4px; margin-left: -12px; font-size: 22px; line-height: 26px; color: #c89a5a; opacity: 0.8; }
+.chal-knot.next { color: #ffe28a; opacity: 1; text-shadow: 0 0 10px rgba(255, 220, 120, 0.9); }
+.chal-knot.done { color: #7fd29a; opacity: 0.5; }
+.chal-wins { display: flex; justify-content: space-around; align-items: center; }
+.chal-win { width: 44px; height: 26px; border-radius: 5px; background: #ffd77a; box-shadow: 0 0 10px rgba(255, 200, 100, 0.7); position: relative; overflow: hidden; }
+.chal-win i { position: absolute; inset: 0; background: #3b2a1a; transform: translateY(-100%); transition: transform 0.18s ease; }
+.chal-win.closed i { transform: translateY(0); }
+.chal-win.cursor { outline: 3px solid #fff6c0; box-shadow: 0 0 14px rgba(255, 245, 180, 0.95); }
+.chal-eye { position: absolute; top: 2px; margin-left: -14px; font-size: 26px; line-height: 28px; color: #ffa11d; text-shadow: 0 0 12px rgba(255, 140, 20, 0.95); }
+.chal-seq-row { display: flex; justify-content: center; gap: 10px; margin-bottom: 4px; }
+.chal-seq { min-width: 30px; text-align: center; padding: 2px 8px; border-radius: 999px; font-weight: 800; background: rgba(60, 40, 15, 0.7); color: #ffe3a0; border: 1px solid rgba(255, 215, 140, 0.45); }
+.chal-seq.next { background: #ffd24a; color: #3a2400; box-shadow: 0 0 12px rgba(255, 210, 80, 0.9); }
+.chal-seq.done { opacity: 0.4; text-decoration: line-through; }

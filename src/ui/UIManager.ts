@@ -209,7 +209,7 @@ export class UIManager {
       return `hub|${difficulty}|${this.hubDrawerOpen}|${this.hubTab}|${save.woolBank}|${save.totalChildrenSaved}|${save.nightsSurvived}|${save.selectedGarments.join(',')}|${Object.values(save.upgrades).join(',')}|${save.muted}|${auto}`;
     }
     if (s.phase === 'farm' && s.farm) {
-      return `farm|${s.difficulty}|${s.stopIndex}|${s.hearts}|${s.wool >= SIM_CONFIG.farmKnitWoolCost}|${s.decoys}|${s.garments.join(',')}|${s.farm.knittingActive}|${s.farm.doorSlamUsed}|${s.farm.childSaved}|${s.farm.pawPrints}|${s.farm.catStallTimer > 0}|${s.farm.lastStitchFeedback}|${save.muted}|${auto}`;
+      return `farm|${s.farm.challenge}|${s.difficulty}|${s.stopIndex}|${s.hearts}|${s.wool >= SIM_CONFIG.farmKnitWoolCost}|${s.decoys}|${s.garments.join(',')}|${s.farm.knittingActive}|${s.farm.doorSlamUsed}|${s.farm.childSaved}|${s.farm.pawPrints}|${s.farm.catStallTimer > 0}|${s.farm.lastStitchFeedback}|${save.muted}|${auto}`;
     }
     if (s.phase === 'yule_lad' && s.yuleLad) {
       return `lad|${s.stopIndex}|${s.yuleLad.options.join(',')}|${auto}`;
@@ -848,6 +848,23 @@ export class UIManager {
     `;
   }
 
+  private buildChallengeStrip(kind: string, targets: number[]): string {
+    if (kind === 'untangle') {
+      const knots = targets
+        .map((t, i) => `<span class="chal-knot" data-k="${i}" style="left:${(t * 100).toFixed(1)}%">✺</span>`)
+        .join('');
+      return `<div class="chal-strip" data-kind="untangle"><div class="chal-track">${knots}<span id="chal-cursor" class="chal-cursor"></span></div></div>`;
+    }
+    const wins = [0, 1, 2, 3]
+      .map((i) => `<span class="chal-win" data-w="${i}"><i></i></span>`)
+      .join('');
+    if (kind === 'shutters') {
+      return `<div class="chal-strip" data-kind="shutters"><div class="chal-track chal-wins">${wins}<span id="chal-cursor" class="chal-eye">◉</span></div></div>`;
+    }
+    const order = targets.map((t, i) => `<span class="chal-seq" data-s="${i}">${t + 1}</span>`).join('');
+    return `<div class="chal-strip" data-kind="candles"><div class="chal-seq-row">${order}</div><div class="chal-track chal-wins">${wins}</div></div>`;
+  }
+
   private buildFarmBottomHTML(s: SimulationSnapshot): string {
     const f = s.farm!;
     const canKnit = f.knittingActive || s.wool >= SIM_CONFIG.farmKnitWoolCost;
@@ -883,13 +900,26 @@ export class UIManager {
       .join('');
 
     const pct = Math.min(100, Math.round((f.stitchProgress / f.stitchTarget) * 100));
+    const ringWord =
+      f.challenge === 'untangle' ? 'PULL' : f.challenge === 'shutters' ? 'SHUT' : f.challenge === 'candles' ? 'LIGHT' : 'STITCH';
+    const ringStartWord =
+      f.challenge === 'untangle' ? 'UNTANGLE' : f.challenge === 'shutters' ? 'SHUTTERS' : f.challenge === 'candles' ? 'CANDLES' : 'KNIT';
+    const chalTitle =
+      f.challenge === 'untangle'
+        ? 'Untangle the skein'
+        : f.challenge === 'shutters'
+          ? 'Close the shutters'
+          : 'Candle relay';
+    const strip = f.chal ? this.buildChallengeStrip(f.chal.kind, f.chal.targets) : '';
 
     return `
       <div class="farm-bottom-bar interactive">
+        ${f.chal ? `<div class="chal-title">${chalTitle}</div>` : ''}
+        ${strip}
         <div class="farm-knit-cluster">
           <button id="btn-knit-ring" class="rhythm-ring interactive" ${canKnit && !f.childSaved ? '' : 'disabled'}>
             <div id="rhythm-ring-pulse" class="rhythm-ring-pulse"></div>
-            <span id="rhythm-ring-label" class="rhythm-ring-label">${f.knittingActive ? 'STITCH' : `KNIT<br/>${SIM_CONFIG.farmKnitWoolCost}✦`}</span>
+            <span id="rhythm-ring-label" class="rhythm-ring-label">${f.knittingActive ? ringWord : `${ringStartWord}<br/>${SIM_CONFIG.farmKnitWoolCost}✦`}</span>
           </button>
           <div class="farm-progress-col">
             <div class="knit-feedback">${feedbackText}</div>
@@ -1297,6 +1327,44 @@ export class UIManager {
             s.decoys > 0 &&
             f.pawPrints >= 5
         );
+      }
+      const chal = f.chal;
+      if (chal) {
+        const cursorEl = this.root.querySelector<HTMLElement>('#chal-cursor');
+        if (cursorEl) cursorEl.style.left = `${(chal.cursor * 100).toFixed(1)}%`;
+        if (chal.kind === 'untangle') {
+          this.root.querySelectorAll<HTMLElement>('.chal-knot').forEach((el, i) => {
+            el.classList.toggle('done', i < chal.step);
+            el.classList.toggle('next', i === chal.step);
+          });
+        } else if (chal.kind === 'shutters') {
+          this.root.querySelectorAll<HTMLElement>('.chal-win').forEach((el, i) => {
+            el.classList.toggle('closed', !!chal.closed[i]);
+          });
+        } else if (chal.kind === 'candles') {
+          const cur = Math.floor(chal.cursor) % 4;
+          this.root.querySelectorAll<HTMLElement>('.chal-win').forEach((el, i) => {
+            el.classList.toggle('cursor', i === cur);
+          });
+          this.root.querySelectorAll<HTMLElement>('.chal-seq').forEach((el, i) => {
+            el.classList.toggle('done', i < chal.step);
+            el.classList.toggle('next', i === chal.step);
+          });
+        }
+        const fb = this.root.querySelector<HTMLElement>('.knit-feedback');
+        if (fb && !f.childSaved && fb.textContent !== chal.hint && chal.hint) fb.textContent = chal.hint;
+        const cueOn =
+          !f.childSaved &&
+          f.knittingActive &&
+          ((chal.kind === 'untangle' && Math.abs(chal.cursor - (chal.targets[chal.step] ?? -9)) <= 0.08) ||
+            (chal.kind === 'candles' && Math.floor(chal.cursor) % 4 === chal.targets[chal.step]) ||
+            (chal.kind === 'shutters' &&
+              [0, 1, 2, 3].some((i) => {
+                const ahead = ((i + 0.5) / 4 - chal.cursor) * chal.dir;
+                return !chal.closed[i] && ahead >= -0.03 && ahead <= 0.2;
+              })));
+        const ringBtn = this.root.querySelector<HTMLElement>('#btn-knit-ring');
+        if (ringBtn) ringBtn.classList.toggle('cue-now', cueOn);
       }
       const stitchFill = this.root.querySelector<HTMLElement>('#stitch-bar-fill');
       if (stitchFill) {

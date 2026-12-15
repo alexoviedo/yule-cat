@@ -150,7 +150,8 @@ function bootstrap(): void {
     sim.startRun(save, {
       difficulty: settings.difficulty,
       startStop,
-      startPhase
+      startPhase,
+      forceSetPiece: (new URLSearchParams(window.location.search).get('sp') as never) ?? undefined
     });
   };
 
@@ -195,8 +196,8 @@ function bootstrap(): void {
     autopilotEnabled = true;
     startRun(1);
   } else if (demoMode === 'farm') {
-    autopilotEnabled = false;
-    startRun(1, 'farm');
+    autopilotEnabled = params.has('auto');
+    startRun(Math.max(1, Math.min(3, Number(params.get('stop') ?? 1))), 'farm');
   } else if (demoMode === 'lad') {
     autopilotEnabled = false;
     startRun(1, 'yule_lad');

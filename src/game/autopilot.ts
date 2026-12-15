@@ -328,6 +328,51 @@ export class AutopilotBot {
     }
   }
 
+  private chalReadyPrev = false;
+  private chalTimer = 0;
+  private chalWill = true;
+  private chalWrongCooldown = 0;
+
+  private decideChallenge(snapshot: SimulationSnapshot, frame: InputFrame, dt: number): void {
+    const farm = snapshot.farm!;
+    const c = farm.chal!;
+    if (!farm.knittingActive) {
+      // Start the challenge (pays the wool)
+      frame.knitTapPressed = true;
+      return;
+    }
+    this.chalWrongCooldown = Math.max(0, this.chalWrongCooldown - dt);
+    let ready = false;
+    if (c.kind === 'untangle') {
+      ready = Math.abs(c.cursor - (c.targets[c.step] ?? -9)) <= 0.055;
+    } else if (c.kind === 'candles') {
+      ready = Math.floor(c.cursor) % 4 === c.targets[c.step] && c.cursor - Math.floor(c.cursor) < 0.55;
+    } else {
+      ready = [0, 1, 2, 3].some((i) => {
+        const ahead = ((i + 0.5) / 4 - c.cursor) * c.dir;
+        return !c.closed[i] && ahead >= 0.04 && ahead <= 0.26;
+      });
+    }
+    if (ready && !this.chalReadyPrev) {
+      this.chalWill = this.rng() < this.profile.knitRhythmAccuracy;
+      this.chalTimer = 0.05 + this.rng() * 0.1;
+    }
+    this.chalReadyPrev = ready;
+    if (ready) {
+      this.chalTimer -= dt;
+      if (this.chalWill && this.chalTimer <= 0) {
+        frame.knitTapPressed = true;
+        this.chalReadyPrev = false;
+        this.chalTimer = 0.3;
+      }
+    } else if (!this.chalWill && this.chalWrongCooldown <= 0) {
+      // A fumbled tap at the wrong moment
+      frame.knitTapPressed = true;
+      this.chalWill = true;
+      this.chalWrongCooldown = 1.0;
+    }
+  }
+
   private decideFarm(
     snapshot: SimulationSnapshot,
     frame: InputFrame,
@@ -356,6 +401,12 @@ export class AutopilotBot {
       } else {
         frame.fleeFarmPressed = true;
       }
+      return;
+    }
+
+    // 3a. Rotating challenges (untangle / shutters / candle relay): one-button timing
+    if (farm.chal && (farm.knittingActive || snapshot.wool >= SIM_CONFIG.farmKnitWoolCost)) {
+      this.decideChallenge(snapshot, frame, dt);
       return;
     }
 
