@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { createPauseMenu, createSettingsPanel, overlayOpen } from './ui/overlays';
 import { createGamepadNav } from './ui/gamepadNav';
 import { getDevice, markDevice } from './device';
-import { applySettings, loadAutoTier, saveAutoTier, settings, onSettingsChange } from './settings';
+import { applySettings, loadAutoTier, saveAutoTier, settings, onSettingsChange, updateSettings } from './settings';
 import { enterFullscreen, fullscreenSupported, installPhoneHints, installTouchGuards, isFullscreen, vibrate } from './mobile';
 import { UIManager } from './ui/UIManager';
 import { renderCaughtEyeToCanvas } from './art/catTextures';
@@ -18,7 +18,7 @@ import {
   purchaseUpgrade,
   toggleSelectedGarment
 } from './storage';
-import type { GarmentId, LoomUpgradeId, SaveData } from './types';
+import type { Difficulty, GarmentId, LoomUpgradeId, SaveData } from './types';
 
 function bootstrap(): void {
   const canvasMount = document.getElementById('canvas-mount');
@@ -122,6 +122,20 @@ function bootstrap(): void {
     window.addEventListener(t, unlockAudioOnce, { capture: true, passive: true });
   }
 
+  const persistCurrentSummary = () => {
+    const snap = sim.getSnapshot();
+    if (snap.summary && !summaryPersisted) {
+      summaryPersisted = true;
+      save.woolBank += snap.summary.woolEarned;
+      save.totalChildrenSaved += snap.summary.childrenSaved;
+      save.bestChildrenInRun = Math.max(save.bestChildrenInRun, snap.summary.childrenSaved);
+      if (snap.summary.won) {
+        save.nightsSurvived += 1;
+      }
+      persistSaveData(save);
+    }
+  };
+
   const startRun = (
     startStop = 1,
     startPhase?: 'road' | 'farm' | 'yule_lad' | 'midnight'
@@ -133,16 +147,47 @@ function bootstrap(): void {
     bot.reset();
     save.runsAttempted += 1;
     persistSaveData(save);
-    sim.startRun(save, { startStop, startPhase });
+    sim.startRun(save, {
+      difficulty: settings.difficulty,
+      startStop,
+      startPhase
+    });
   };
 
-  // Optional dev/QA shortcut (?demo=stalk|hunt|farm|lad|midnight, ?pauseAt=<sec>) — normal visits open the Hub as usual
+  const retryStop = () => {
+    sound.unlock();
+    summaryPersisted = false;
+    caughtTimer = 0;
+    caughtOverlay.classList.add('hidden');
+    bot.reset();
+    if (!sim.retryCheckpoint()) {
+      returnToHub();
+    }
+  };
+
+  const returnToHub = () => {
+    if (sim.phase === 'caught') {
+      persistCurrentSummary();
+    }
+    caughtOverlay.classList.add('hidden');
+    caughtTimer = 0;
+    sim.returnToHub();
+  };
+
+  // Optional dev/QA shortcut (?demo=stalk|hunt|stop3|farm|lad|midnight|caught, ?difficulty=cozy|classic|hard, ?pauseAt=<sec>)
   const params = new URLSearchParams(window.location.search);
+  const diffParam = params.get('difficulty');
+  if (diffParam === 'cozy' || diffParam === 'classic' || diffParam === 'hard') {
+    settings.difficulty = diffParam;
+  }
   const demoMode = params.get('demo');
   const pauseAtSec = params.has('pauseAt') ? Number(params.get('pauseAt')) : null;
   if (demoMode === 'midnight') {
     autopilotEnabled = true;
     startRun(4);
+  } else if (demoMode === 'stop3') {
+    autopilotEnabled = true;
+    startRun(3);
   } else if (demoMode === 'hunt') {
     autopilotEnabled = true;
     startRun(2);
@@ -155,13 +200,13 @@ function bootstrap(): void {
   } else if (demoMode === 'lad') {
     autopilotEnabled = false;
     startRun(1, 'yule_lad');
+  } else if (demoMode === 'caught') {
+    autopilotEnabled = false;
+    startRun(1);
+    sim.hearts = 0;
+    sim.step(input.pollFrame(), 0.016);
+    caughtTimer = 1.25;
   }
-
-  const returnToHub = () => {
-    caughtOverlay.classList.add('hidden');
-    caughtTimer = 0;
-    sim.returnToHub();
-  };
 
   const ui = new UIManager(uiRoot, {
     onStartRun: () => {
@@ -169,6 +214,11 @@ function bootstrap(): void {
       startRun(1);
     },
     onReturnHub: returnToHub,
+    onRetryStop: retryStop,
+    onSetDifficulty: (d: Difficulty) => {
+      sound.unlock();
+      updateSettings({ difficulty: d });
+    },
     onToggleGarment: (id: GarmentId) => {
       sound.unlock();
       toggleSelectedGarment(save, id);
@@ -237,7 +287,10 @@ function bootstrap(): void {
   });
   window.addEventListener('pagehide', () => setPaused(true));
   const nav = createGamepadNav({
-    active: () => overlayOpen() || ['hub', 'yule_lad', 'victory'].includes(sim.phase),
+    active: () =>
+      overlayOpen() ||
+      ['hub', 'yule_lad', 'victory'].includes(sim.phase) ||
+      (sim.phase === 'caught' && caughtTimer >= 1.1),
     root: () =>
       document.querySelector<HTMLElement>('#settings-modal:not(.hidden) .overlay-card') ??
       document.querySelector<HTMLElement>('#pause-modal:not(.hidden) .overlay-card') ??
@@ -249,7 +302,7 @@ function bootstrap(): void {
     }
   });
 
-  // Allow Space / Enter from Hub/Victory to advance immediately
+  // Allow Space / Enter from Hub/Victory/Caught to advance immediately
   window.addEventListener('keydown', (e) => {
     if (!begun || overlayOpen()) return;
     if (sim.phase === 'hub' && (e.code === 'Enter' || e.code === 'Space')) {
@@ -258,6 +311,14 @@ function bootstrap(): void {
     } else if (sim.phase === 'victory' && (e.code === 'Enter' || e.code === 'Space')) {
       e.preventDefault();
       returnToHub();
+    } else if (
+      sim.phase === 'caught' &&
+      caughtTimer >= 1.1 &&
+      (e.code === 'Enter' || e.code === 'Space')
+    ) {
+      e.preventDefault();
+      if (sim.canRetryStop()) retryStop();
+      else returnToHub();
     }
   });
 
@@ -292,13 +353,14 @@ function bootstrap(): void {
   const frameLoop = (now: number) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
-    if (!paused) gameTime += dt;
+    const snapBefore = sim.getSnapshot();
+    const visualScale = snapBefore.slowMoActive ? 0.5 : 1;
+    if (!paused) gameTime += dt * visualScale;
     const elapsed = gameTime;
     nav.poll(now);
 
     // Poll player input or autopilot bot (the queue is drained while paused so nothing fires on resume)
     const userInput = input.pollFrame();
-    const snapBefore = sim.getSnapshot();
     const activeInput =
       autopilotEnabled &&
       snapBefore.phase !== 'hub' &&
@@ -344,6 +406,8 @@ function bootstrap(): void {
         hitStopTimer = 0.05;
         scene.addCameraShake(0.55);
         scene.triggerVisualFlash(0.75, 0xffd46a);
+      } else if (ev.type === 'heart_refill') {
+        scene.triggerVisualFlash(0.32, 0xff9a6a);
       } else if (ev.type === 'stitch_clean') {
         scene.triggerVisualFlash(0.28, 0xffe288);
         scene.triggerCleanStitchVFX(snapshot.player.x, snapshot.player.y);
@@ -366,40 +430,33 @@ function bootstrap(): void {
       }
     }
 
-    // Persist run progress once upon Victory or Caught
-    if ((snapshot.phase === 'victory' || snapshot.phase === 'caught') && snapshot.summary && !summaryPersisted) {
-      summaryPersisted = true;
-      save.woolBank += snapshot.summary.woolEarned;
-      save.totalChildrenSaved += snapshot.summary.childrenSaved;
-      save.bestChildrenInRun = Math.max(save.bestChildrenInRun, snapshot.summary.childrenSaved);
-      if (snapshot.summary.won) {
-        save.nightsSurvived += 1;
-      }
-      persistSaveData(save);
+    // Persist run progress on Victory (Caught persists only if returning to the Hearth)
+    if (snapshot.phase === 'victory') {
+      persistCurrentSummary();
     }
 
-    // Zero-gore Caught cut-to-black framing ONLY the Cat's glowing amber eye, then reset to Hub
+    // Zero-gore Caught cut-to-black framing ONLY the Cat's glowing amber eye, then checkpoint options
     if (snapshot.phase === 'caught') {
       caughtOverlay.classList.remove('hidden');
       caughtTimer += dt;
       renderCaughtEyeToCanvas(caughtEyeCanvas, elapsed);
-      if (caughtTimer >= 2.2) {
-        returnToHub();
-      }
     } else {
       caughtOverlay.classList.add('hidden');
+      caughtTimer = 0;
     }
+    const caughtMenuReady = snapshot.phase === 'caught' && caughtTimer >= 1.1;
 
-    // Subtle warm danger vignette pulse when Cat is closing in
+    // Subtle warm danger vignette pulse when Cat is closing in or on last heart
     const inDanger =
       (snapshot.phase === 'road' || snapshot.phase === 'midnight') &&
-      snapshot.cat.leash < 0.34;
+      (snapshot.cat.leash < 0.34 || snapshot.hearts <= 1);
     vignetteLayer.classList.toggle('danger', inDanger);
 
     // Render 2.5D Three.js scene and sync picture-book UI
-    scene.render(snapshot, paused ? 0 : dt, elapsed);
+    const renderDt = paused ? 0 : dt * (snapshot.slowMoActive ? 0.5 : 1);
+    scene.render(snapshot, renderDt, elapsed);
     governQuality(now, dt, snapshot.phase);
-    ui.render(snapshot, save, autopilotEnabled);
+    ui.render(snapshot, save, autopilotEnabled, settings.difficulty, caughtMenuReady);
 
     if (pauseAtSec !== null && Number.isFinite(pauseAtSec) && snapshot.phaseTimer >= pauseAtSec) {
       document.documentElement.dataset.qaPaused = 'true';

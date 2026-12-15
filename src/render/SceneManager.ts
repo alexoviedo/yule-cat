@@ -17,7 +17,134 @@ import { Atmosphere } from './Atmosphere';
 import { PostProcessor } from './PostProcessor';
 import { ValleyDresser } from './ValleyDresser';
 import { WorldVFX } from './WorldVFX';
-import type { BoonId, SimulationSnapshot } from '../types';
+import type { BoonId, CatAttackType, SimulationSnapshot } from '../types';
+
+function buildTelegraphIconTexture(kind: CatAttackType): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  const palette: Record<CatAttackType, { main: string; glow: string; hi: string }> = {
+    swipe: { main: '#ffca3a', glow: 'rgba(255, 202, 58, 0.45)', hi: '#fff4c4' },
+    bite: { main: '#ff4f5e', glow: 'rgba(255, 79, 94, 0.45)', hi: '#ffd4da' },
+    gust: { main: '#5ce1ff', glow: 'rgba(92, 225, 255, 0.45)', hi: '#e2f9ff' },
+    pounce: { main: '#d67bff', glow: 'rgba(214, 123, 255, 0.45)', hi: '#f6e2ff' }
+  };
+  const pal = palette[kind];
+
+  // Soft outer radial halo
+  const halo = ctx.createRadialGradient(128, 128, 68, 128, 128, 124);
+  halo.addColorStop(0, pal.glow);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(128, 128, 124, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dark picture-book medallion disc
+  ctx.fillStyle = 'rgba(8, 15, 25, 0.90)';
+  ctx.beginPath();
+  ctx.arc(128, 128, 88, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Coloured rim
+  ctx.strokeStyle = pal.main;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(128, 128, 86, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (kind === 'swipe') {
+    // Bold upward arrow (JUMP)
+    ctx.fillStyle = pal.main;
+    ctx.strokeStyle = pal.hi;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(128, 60);
+    ctx.lineTo(182, 120);
+    ctx.lineTo(148, 120);
+    ctx.lineTo(148, 192);
+    ctx.lineTo(108, 192);
+    ctx.lineTo(108, 120);
+    ctx.lineTo(74, 120);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'bite') {
+    // Bold downward arrow (SLIDE)
+    ctx.fillStyle = pal.main;
+    ctx.strokeStyle = pal.hi;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(128, 196);
+    ctx.lineTo(182, 136);
+    ctx.lineTo(148, 136);
+    ctx.lineTo(148, 64);
+    ctx.lineTo(108, 64);
+    ctx.lineTo(108, 136);
+    ctx.lineTo(74, 136);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (kind === 'gust') {
+    // Bold shield + HOLD label (BRACE)
+    ctx.fillStyle = 'rgba(92, 225, 255, 0.22)';
+    ctx.strokeStyle = pal.main;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(128, 64);
+    ctx.lineTo(176, 82);
+    ctx.lineTo(174, 134);
+    ctx.quadraticCurveTo(170, 174, 128, 194);
+    ctx.quadraticCurveTo(86, 174, 82, 134);
+    ctx.lineTo(80, 82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = pal.hi;
+    ctx.font = 'bold 34px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('HOLD', 128, 128);
+  } else {
+    // Crossed knitting needles + yarn ball inside "don't" slash (POUNCE)
+    ctx.strokeStyle = '#ffd87a';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(84, 170);
+    ctx.lineTo(174, 82);
+    ctx.moveTo(172, 170);
+    ctx.lineTo(82, 82);
+    ctx.stroke();
+
+    ctx.fillStyle = '#e85d6f';
+    ctx.beginPath();
+    ctx.arc(128, 138, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bold "don't" circle + diagonal slash
+    ctx.strokeStyle = pal.main;
+    ctx.lineWidth = 13;
+    ctx.beginPath();
+    ctx.arc(128, 128, 56, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(88, 88);
+    ctx.lineTo(168, 168);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 interface SnowBurstParticle {
   x: number;
@@ -97,6 +224,9 @@ export class SceneManager {
   private readonly scarfGeo: THREE.PlaneGeometry;
   private readonly scarfMesh: THREE.Mesh;
   private readonly quickKnitHalo: THREE.Mesh;
+  private readonly telegraphIcons: Record<CatAttackType, THREE.CanvasTexture>;
+  private readonly telegraphSymbolMat: THREE.MeshBasicMaterial;
+  private readonly telegraphSymbolMesh: THREE.Mesh;
 
   // Squash & stretch animation state
   private scaleSpringX = 1;
@@ -457,6 +587,27 @@ export class SceneManager {
     this.siggaSpritePivot.add(this.quickKnitHalo);
 
     this.siggaRoot.add(this.siggaSpritePivot);
+
+    this.telegraphIcons = {
+      swipe: buildTelegraphIconTexture('swipe'),
+      bite: buildTelegraphIconTexture('bite'),
+      gust: buildTelegraphIconTexture('gust'),
+      pounce: buildTelegraphIconTexture('pounce')
+    };
+    this.telegraphSymbolMat = new THREE.MeshBasicMaterial({
+      map: this.telegraphIcons.swipe,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false
+    });
+    this.telegraphSymbolMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.58, 1.58),
+      this.telegraphSymbolMat
+    );
+    this.telegraphSymbolMesh.position.set(0, 2.95, 0.25);
+    this.telegraphSymbolMesh.renderOrder = zToRenderOrder(12, 20);
+    this.telegraphSymbolMesh.visible = false;
+    this.siggaRoot.add(this.telegraphSymbolMesh);
 
     // Grounded contact shadow directly beneath Sigga's boots on the exact same z=0 snowy track!
     this.siggaShadow = new THREE.Mesh(
@@ -980,6 +1131,7 @@ export class SceneManager {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
     this.postProcessor.setQuality(tier);
     this.atmo.setQuality(tier);
+    this.catRig.qualityTier = tier;
     this.handleResize();
   }
 
@@ -1328,6 +1480,7 @@ export class SceneManager {
       this.updateSnowBursts(dt);
     }
 
+    this.catRig.motionScale = this.motionScale;
     const pawLifts = this.catRig.update(snapshot, dt, time);
     for (const ev of pawLifts) {
       this.spawnSnowBurstWorld(ev.worldX, ev.worldY, ev.worldZ, 7, 2.8, 2.6);
@@ -1565,6 +1718,29 @@ export class SceneManager {
       this.quickKnitHalo.rotation.z = time * 4.5;
     } else {
       haloMat.opacity = 0;
+    }
+
+    const atk = snapshot.cat.attack;
+    const showSymbol =
+      (snapshot.phase === 'road' || snapshot.phase === 'midnight') &&
+      atk.type !== null &&
+      (atk.stage === 'telegraph' || atk.stage === 'active');
+    this.telegraphSymbolMesh.visible = showSymbol;
+    if (showSymbol && atk.type) {
+      const iconTex = this.telegraphIcons[atk.type];
+      if (this.telegraphSymbolMat.map !== iconTex) {
+        this.telegraphSymbolMat.map = iconTex;
+        this.telegraphSymbolMat.needsUpdate = true;
+      }
+      const pulse =
+        this.motionScale < 1
+          ? 1.0
+          : atk.stage === 'active'
+            ? 1.12
+            : 0.96 + 0.1 * Math.sin(time * 13);
+      this.telegraphSymbolMesh.position.set(0, isMidnight ? 3.25 : 2.95, 0.25);
+      this.telegraphSymbolMesh.scale.setScalar(pulse);
+      this.telegraphSymbolMat.opacity = atk.stage === 'active' ? 0.96 : 1.0;
     }
   }
 

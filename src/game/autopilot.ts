@@ -2,27 +2,66 @@ import type { BoonId, InputFrame, SimulationSnapshot } from '../types';
 import { SIM_CONFIG } from './config';
 
 export interface AutopilotProfile {
-  /** Probability of reacting cleanly to a Cat attack without a human slip-up */
+  /** Probability of reacting cleanly to a Cat attack (beyond wrongAnswerRate) */
   reactionAccuracy: number;
   /** Probability of dodging a road obstacle cleanly */
   obstacleAccuracy: number;
-  /** Human reaction delay in seconds before acting on a Cat attack */
-  reactionDelay: number;
+  /** Min human reaction delay in seconds before acting on a Cat attack */
+  reactionDelayMin: number;
+  /** Max human reaction delay in seconds before acting on a Cat attack */
+  reactionDelayMax: number;
+  /** Probability of picking the wrong answer to a Cat attack (~10% for human-like) */
+  wrongAnswerRate: number;
+  /** Probability of jumping/sliding late on an obstacle or attack */
+  lateJumpRate: number;
   /** Probability of hitting a clean rhythm beat while knitting */
   knitRhythmAccuracy: number;
+  /** Leash threshold under which the bot throws an emergency decoy */
+  decoyLeashThreshold: number;
+  /** Whether the bot throws proactive decoys whenever at 1 Warmth Heart */
+  proactiveHeartDecoy: boolean;
 }
 
+export const HUMAN_LIKE_PROFILE: AutopilotProfile = {
+  reactionAccuracy: 0.90,
+  obstacleAccuracy: 0.88,
+  reactionDelayMin: 0.25,
+  reactionDelayMax: 0.40,
+  wrongAnswerRate: 0.10,
+  lateJumpRate: 0.16,
+  knitRhythmAccuracy: 0.76,
+  decoyLeashThreshold: 0.26,
+  proactiveHeartDecoy: false
+};
+
+export const PERFECT_PROFILE: AutopilotProfile = {
+  reactionAccuracy: 1.0,
+  obstacleAccuracy: 1.0,
+  reactionDelayMin: 0.05,
+  reactionDelayMax: 0.08,
+  wrongAnswerRate: 0.0,
+  lateJumpRate: 0.0,
+  knitRhythmAccuracy: 0.98,
+  decoyLeashThreshold: 0.42,
+  proactiveHeartDecoy: true
+};
+
 export const DEFAULT_AUTOPILOT_PROFILE: AutopilotProfile = {
-  reactionAccuracy: 0.72,
-  obstacleAccuracy: 0.82,
-  reactionDelay: 0.28,
-  knitRhythmAccuracy: 0.74
+  reactionAccuracy: 0.94,
+  obstacleAccuracy: 0.94,
+  reactionDelayMin: 0.14,
+  reactionDelayMax: 0.22,
+  wrongAnswerRate: 0.02,
+  lateJumpRate: 0.04,
+  knitRhythmAccuracy: 0.88,
+  decoyLeashThreshold: 0.38,
+  proactiveHeartDecoy: true
 };
 
 /**
  * Toggleable & headless Autopilot Bot that plays through the full 3-Stop Night + Midnight Finish.
- * Uses realistic human-like reaction jitter so balance testing measures genuine fairness
- * and ensures no boon pair trivializes the Yule Cat while every pair stays reliably winnable.
+ * Supports both a realistic human-like profile (0.25-0.40s delay, ~10% wrong answers, occasional
+ * late jumps) and a near-perfect skill profile for balance verification.
  */
 export class AutopilotBot {
   private readonly profile: AutopilotProfile;
@@ -30,8 +69,12 @@ export class AutopilotBot {
 
   private lastAttackKey = '';
   private attackDecisionMiss = false;
+  private attackWrongAnswer = false;
+  private attackLate = false;
+  private currentReactionDelay = 0.3;
   private lastObstacleDecidedId = -1;
   private obstacleMiss = false;
+  private obstacleLate = false;
   private lastFarmBeatCycle = -1;
   private knitCooldown = 0;
   private boonSelectDelay = 0.55;
@@ -53,8 +96,12 @@ export class AutopilotBot {
     if (rng) this.rng = rng;
     this.lastAttackKey = '';
     this.attackDecisionMiss = false;
+    this.attackWrongAnswer = false;
+    this.attackLate = false;
+    this.currentReactionDelay = this.profile.reactionDelayMin;
     this.lastObstacleDecidedId = -1;
     this.obstacleMiss = false;
+    this.obstacleLate = false;
     this.lastFarmBeatCycle = -1;
     this.knitCooldown = 0;
     this.boonSelectDelay = 0.55;
@@ -97,66 +144,119 @@ export class AutopilotBot {
     const cat = snapshot.cat;
     const atk = cat.attack;
 
-    // 1. Emergency Decoy throw when Cat leash gets dangerously close!
-    if (cat.leash < 0.42 && snapshot.decoys > 0 && cat.distractedTimer <= 0) {
+    // 1. Emergency Decoy throw based on profile discipline
+    if (
+      (cat.leash < this.profile.decoyLeashThreshold ||
+        (this.profile.proactiveHeartDecoy && snapshot.hearts <= 1)) &&
+      snapshot.decoys > 0 &&
+      cat.distractedTimer <= 0
+    ) {
       frame.decoyPressed = true;
     }
 
     // 2. React to telegraphed Yule Cat attacks
     if (atk.type && (atk.stage === 'telegraph' || atk.stage === 'active')) {
-      const key = `${snapshot.stopIndex}:${atk.type}:${Math.round(snapshot.phaseTimer)}`;
+      const key = `${snapshot.stopIndex}:${atk.seq}`;
       if (key !== this.lastAttackKey) {
         this.lastAttackKey = key;
-        // Gluggagægir's early warning improves human reaction reliability!
-        const accuracyBoost = atk.earlyReveal ? 0.11 : 0;
+        const span = Math.max(0, this.profile.reactionDelayMax - this.profile.reactionDelayMin);
+        this.currentReactionDelay = this.profile.reactionDelayMin + this.rng() * span;
+        this.attackWrongAnswer = this.rng() < this.profile.wrongAnswerRate;
         this.attackDecisionMiss =
-          this.rng() > Math.min(0.97, this.profile.reactionAccuracy + accuracyBoost);
+          !this.attackWrongAnswer && this.rng() > this.profile.reactionAccuracy;
+        let rushLateRate = 0;
+        if (this.profile.lateJumpRate > 0) {
+          const margin = atk.telegraphDuration - this.currentReactionDelay;
+          rushLateRate = Math.max(0, (0.72 - margin) * 0.55);
+        }
+        this.attackLate =
+          !this.attackWrongAnswer &&
+          this.rng() < this.profile.lateJumpRate * 0.75 + rushLateRate;
       }
 
       const elapsedTelegraph = atk.telegraphDuration - atk.timer;
       const readyToAct =
-        atk.stage === 'active' || elapsedTelegraph >= this.profile.reactionDelay;
+        atk.stage === 'active' || elapsedTelegraph >= this.currentReactionDelay;
 
-      if (!this.attackDecisionMiss && readyToAct) {
-        if (atk.type === 'swipe' && (atk.timer < 0.32 || atk.stage === 'active')) {
-          frame.jumpPressed = true;
-          frame.jumpHeld = true;
-        } else if (atk.type === 'bite' && (atk.timer < 0.35 || atk.stage === 'active')) {
-          frame.slidePressed = true;
-          frame.slideHeld = true;
-        } else if (atk.type === 'gust') {
-          if (!snapshot.garments.includes('scarf')) {
+      if (readyToAct) {
+        if (this.attackWrongAnswer) {
+          // ~10% wrong answer: perform a mistimed/wrong counter!
+          if (atk.type === 'swipe' && (atk.timer < 0.34 || atk.stage === 'active')) {
             frame.slidePressed = !p.sliding;
             frame.slideHeld = true;
+          } else if (atk.type === 'bite' && (atk.timer < 0.36 || atk.stage === 'active')) {
+            frame.jumpPressed = true;
+            frame.jumpHeld = true;
+          } else if (atk.type === 'gust' && !snapshot.garments.includes('scarf')) {
+            frame.jumpPressed = true;
+          } else if (atk.type === 'pounce') {
+            frame.slideHeld = true;
+          }
+        } else if (!this.attackDecisionMiss) {
+          const lateGate =
+            !this.attackLate || (atk.stage === 'active' && atk.timer < atk.activeDuration - 0.10);
+          if (lateGate) {
+            if (atk.type === 'swipe' && (atk.timer < 0.44 || atk.stage === 'active')) {
+              frame.jumpPressed = true;
+              frame.jumpHeld = true;
+            } else if (atk.type === 'bite' && (atk.timer < 0.42 || atk.stage === 'active')) {
+              frame.slidePressed = !p.sliding;
+              frame.slideHeld = true;
+            } else if (atk.type === 'gust') {
+              if (!snapshot.garments.includes('scarf')) {
+                frame.slidePressed = !p.sliding;
+                frame.slideHeld = true;
+              }
+            }
+            // For 'pounce', simply keep running (do not quick-knit or brace!)
           }
         }
-        // For 'pounce', simply keep running (do not quick-knit or brace!)
       }
     }
 
-    // 3. React to upcoming road obstacles
+    // 3. React to upcoming hazardous road obstacles (never let roof_ledge or barn_door shadow them)
     const upcoming = snapshot.obstacles.find(
-      (o) => !o.triggered && o.x > p.x - 0.2 && o.x < p.x + 4.4
+      (o) =>
+        !o.triggered &&
+        (o.kind === 'fence' || o.kind === 'eaves' || o.kind === 'snow_drift') &&
+        o.x + o.width * 0.5 > p.x - 0.55 &&
+        o.x < p.x + 5.2
     );
     if (upcoming) {
       if (upcoming.id !== this.lastObstacleDecidedId) {
         this.lastObstacleDecidedId = upcoming.id;
         this.obstacleMiss = this.rng() > this.profile.obstacleAccuracy;
+        this.obstacleLate = this.rng() < this.profile.lateJumpRate;
       }
 
       if (!this.obstacleMiss) {
         const dist = upcoming.x - p.x;
-        if (upcoming.kind === 'fence' && dist < 3.1 && dist > 0.3) {
-          frame.jumpPressed = true;
-          frame.jumpHeld = true;
-        } else if (upcoming.kind === 'eaves' && dist < 3.6 && dist > -0.6) {
-          frame.slidePressed = !p.sliding;
-          frame.slideHeld = true;
-        } else if (upcoming.kind === 'snow_drift' && dist < 2.9 && dist > 0.2) {
-          if (snapshot.garments.includes('socks')) {
+        const dodgingLowAttack =
+          (frame.slideHeld || frame.slidePressed) &&
+          atk.type !== null &&
+          (atk.type === 'bite' || atk.type === 'gust') &&
+          (atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer < 0.28));
+
+        if (upcoming.kind === 'fence') {
+          const triggerDist = this.obstacleLate ? 0.55 : 3.1;
+          if (dist < triggerDist && dist > 0.05 && (!dodgingLowAttack || dist <= 2.4)) {
+            frame.jumpPressed = true;
+            frame.jumpHeld = true;
+          }
+        } else if (upcoming.kind === 'eaves') {
+          const triggerDist = this.obstacleLate ? 0.65 : 3.6;
+          if (dist < triggerDist && dist > -(upcoming.width * 0.5 + 0.5)) {
             frame.slidePressed = !p.sliding;
             frame.slideHeld = true;
-          } else {
+          }
+        } else if (upcoming.kind === 'snow_drift') {
+          const triggerDist = this.obstacleLate ? 0.55 : 2.9;
+          if (snapshot.garments.includes('socks')) {
+            if (dist < triggerDist && dist > -(upcoming.width * 0.5 + 0.35)) {
+              frame.slidePressed = !p.sliding;
+              frame.slideHeld = true;
+            }
+          } else if (dist < triggerDist && dist > 0.05 && (!dodgingLowAttack || dist <= 2.4)) {
             frame.jumpPressed = true;
             frame.jumpHeld = true;
           }
@@ -164,11 +264,12 @@ export class AutopilotBot {
       }
     }
 
-    // 4. Opportunistic Quick-Knit when safe & decoy empty
+    // 4. Opportunistic Quick-Knit when safe & decoy empty (never when low on hearts!)
     if (
       snapshot.decoys === 0 &&
+      snapshot.hearts > 1 &&
       snapshot.wool >= SIM_CONFIG.farmKnitWoolCost + SIM_CONFIG.quickKnitWoolCost &&
-      cat.leash > 0.56 &&
+      cat.leash > 0.58 &&
       atk.stage === 'idle' &&
       !upcoming &&
       snapshot.phase === 'road'

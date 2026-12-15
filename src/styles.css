@@ -69,7 +69,8 @@ body,
 #caught-overlay {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 9;
+  pointer-events: none;
   background: #020407;
   display: flex;
   flex-direction: column;
@@ -89,16 +90,51 @@ body,
   height: 100%;
 }
 
+.caught-screen-ui {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 20px clamp(20px, 7vh, 52px);
+}
+
 .caught-whisper {
   position: relative;
   z-index: 2;
   font-family: var(--font-story);
   font-style: italic;
-  font-size: clamp(1.2rem, 2.5vw, 1.75rem);
+  font-size: clamp(1.15rem, 2.5vw, 1.7rem);
   letter-spacing: 0.04em;
-  color: rgba(246, 226, 172, 0.88);
+  color: rgba(246, 226, 172, 0.9);
   margin: 0;
-  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.95);
+  text-align: center;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.98);
+}
+
+.caught-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.caught-hub-btn {
+  min-height: 48px;
+  padding: 10px 18px;
+  font-size: 0.85rem;
+}
+
+.caught-tired {
+  margin: 0;
+  font-family: var(--font-story);
+  font-style: italic;
+  font-size: 0.95rem;
+  color: rgba(185, 206, 222, 0.78);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
 }
 
 #ui-root {
@@ -460,6 +496,30 @@ kbd.keycap {
   color: #f6dc99;
 }
 
+.difficulty-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(8, 15, 24, 0.76);
+  border: 1px solid var(--gold-line);
+}
+
+.diff-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--snow-muted);
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+
+.diff-btn.active {
+  background: linear-gradient(180deg, rgba(217, 38, 56, 0.88) 0%, rgba(156, 23, 37, 0.92) 100%);
+  border-color: rgba(255, 212, 168, 0.52);
+  color: #fff8ee;
+}
+
 .hub-cta-wrap {
   display: flex;
   align-items: center;
@@ -554,6 +614,33 @@ kbd.keycap {
   gap: 8px;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
   white-space: nowrap;
+}
+
+.hud-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 2px;
+}
+
+.heart-pip {
+  font-size: 0.92rem;
+  line-height: 1;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.heart-pip.full {
+  color: #f14b5b;
+  text-shadow: 0 0 8px rgba(241, 75, 91, 0.72), 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+.heart-pip.lost {
+  color: rgba(214, 228, 238, 0.36);
+}
+
+.heart-pip.sweater {
+  color: #ffcf62;
+  text-shadow: 0 0 8px rgba(255, 207, 98, 0.85), 0 1px 4px rgba(0, 0, 0, 0.95);
 }
 
 .hud-stat {
@@ -715,7 +802,7 @@ kbd.keycap {
   padding: 4px 22px 6px;
   background: radial-gradient(
     ellipse at center,
-    rgba(7, 12, 18, 0.7) 0%,
+    rgba(7, 12, 18, 0.74) 0%,
     rgba(7, 12, 18, 0) 78%
   );
   animation: calloutPulse 0.42s ease-in-out infinite alternate;
@@ -739,6 +826,51 @@ kbd.keycap {
   letter-spacing: 0.14em;
   color: var(--amber-eye);
   text-shadow: 0 0 18px rgba(255, 198, 52, 0.7), 0 2px 10px rgba(0, 0, 0, 0.98);
+}
+
+.attack-callout.atk-swipe .callout-action {
+  color: #ffca3a;
+}
+
+.attack-callout.atk-bite .callout-action {
+  color: #ff6978;
+  text-shadow: 0 0 18px rgba(255, 79, 94, 0.7), 0 2px 10px rgba(0, 0, 0, 0.98);
+}
+
+.attack-callout.atk-gust .callout-action {
+  color: #72e6ff;
+  text-shadow: 0 0 18px rgba(92, 225, 255, 0.7), 0 2px 10px rgba(0, 0, 0, 0.98);
+}
+
+.attack-callout.atk-pounce .callout-action {
+  color: #df97ff;
+  text-shadow: 0 0 18px rgba(214, 123, 255, 0.7), 0 2px 10px rgba(0, 0, 0, 0.98);
+}
+
+.callout-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 50%;
+  background: rgba(8, 15, 25, 0.85);
+  border: 2px solid currentColor;
+  font-size: 0.82em;
+  line-height: 1;
+}
+
+.tutorial-hint {
+  margin-top: 3px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(8, 15, 25, 0.86);
+  border: 1px solid rgba(255, 222, 140, 0.42);
+  font-family: var(--font-story);
+  font-style: italic;
+  font-size: 0.96rem;
+  color: #fff6dc;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
 }
 
 @keyframes calloutPulse {

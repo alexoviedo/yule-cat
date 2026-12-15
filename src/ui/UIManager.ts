@@ -1,4 +1,5 @@
 import type {
+  Difficulty,
   GarmentId,
   LoomUpgradeId,
   SaveData,
@@ -7,6 +8,7 @@ import type {
 } from '../types';
 import {
   BOONS,
+  DIFFICULTY_CONFIGS,
   FARM_STOPS,
   GARMENTS,
   GARMENT_LIST,
@@ -20,6 +22,8 @@ import { bindHoldDelegate, fullscreenSupported, toggleFullscreen } from '../mobi
 export interface UICallbacks {
   onStartRun: () => void;
   onReturnHub: () => void;
+  onRetryStop: () => void;
+  onSetDifficulty: (difficulty: Difficulty) => void;
   onToggleGarment: (id: GarmentId) => void;
   onBuyUpgrade: (id: LoomUpgradeId) => void;
   onToggleMute: () => void;
@@ -37,6 +41,7 @@ export interface UICallbacks {
 }
 
 const ROMAN_STOP = ['I', 'II', 'III'] as const;
+const DIFFICULTIES: Difficulty[] = ['cozy', 'classic', 'hard'];
 
 interface ActionToast {
   text: string;
@@ -142,9 +147,19 @@ export class UIManager {
       } else if (ev.type === 'hit_obstacle') {
         this.toast = { text: 'Stumbled — Cat gains ground!', tone: 'red', timer: 1.2 };
       } else if (ev.type === 'hit_cat') {
-        this.toast = { text: 'Struck by the Yule Cat!', tone: 'red', timer: 1.35 };
+        const left = ev.value ?? 0;
+        this.toast = {
+          text:
+            left > 0
+              ? `Struck! ${left} Heart${left === 1 ? '' : 's'} left`
+              : 'Struck by the Yule Cat!',
+          tone: 'red',
+          timer: 1.35
+        };
       } else if (ev.type === 'sweater_saved') {
-        this.toast = { text: 'Lopapeysa absorbed the strike!', tone: 'gold', timer: 1.6 };
+        this.toast = { text: 'Lopapeysa shredded — absorbed the strike!', tone: 'gold', timer: 1.6 };
+      } else if (ev.type === 'heart_refill') {
+        this.toast = { text: 'Warmth restored!', tone: 'gold', timer: 1.4 };
       } else if (ev.type === 'door_slam') {
         this.toast = { text: 'Gate slammed — Cat delayed!', tone: 'ice', timer: 1.2 };
       } else if (ev.type === 'decoy_distract') {
@@ -158,12 +173,17 @@ export class UIManager {
   public render(
     snapshot: SimulationSnapshot,
     save: SaveData,
-    autopilotEnabled: boolean
+    autopilotEnabled: boolean,
+    difficulty: Difficulty = 'classic',
+    caughtMenuReady = false
   ): void {
-    const key = this.computeStructureKey(snapshot, save, autopilotEnabled) + '|' + getDevice();
+    const key =
+      this.computeStructureKey(snapshot, save, autopilotEnabled, difficulty, caughtMenuReady) +
+      '|' +
+      getDevice();
     if (key !== this.lastStructureKey) {
       this.lastStructureKey = key;
-      this.rebuildDOM(snapshot, save, autopilotEnabled);
+      this.rebuildDOM(snapshot, save, autopilotEnabled, difficulty, caughtMenuReady);
     }
     this.patchLiveValues(snapshot);
   }
@@ -171,40 +191,44 @@ export class UIManager {
   private computeStructureKey(
     s: SimulationSnapshot,
     save: SaveData,
-    auto: boolean
+    auto: boolean,
+    difficulty: Difficulty,
+    caughtMenuReady: boolean
   ): string {
     const toastKey = this.toast ? this.toast.text : '';
     if (s.phase === 'hub') {
-      return `hub|${this.hubDrawerOpen}|${this.hubTab}|${save.woolBank}|${save.totalChildrenSaved}|${save.nightsSurvived}|${save.selectedGarments.join(',')}|${Object.values(save.upgrades).join(',')}|${save.muted}|${auto}`;
+      return `hub|${difficulty}|${this.hubDrawerOpen}|${this.hubTab}|${save.woolBank}|${save.totalChildrenSaved}|${save.nightsSurvived}|${save.selectedGarments.join(',')}|${Object.values(save.upgrades).join(',')}|${save.muted}|${auto}`;
     }
     if (s.phase === 'farm' && s.farm) {
-      return `farm|${s.stopIndex}|${s.wool >= SIM_CONFIG.farmKnitWoolCost}|${s.decoys}|${s.garments.join(',')}|${s.farm.knittingActive}|${s.farm.doorSlamUsed}|${s.farm.childSaved}|${s.farm.pawPrints}|${s.farm.catStallTimer > 0}|${s.farm.lastStitchFeedback}|${save.muted}|${auto}`;
+      return `farm|${s.difficulty}|${s.stopIndex}|${s.hearts}|${s.wool >= SIM_CONFIG.farmKnitWoolCost}|${s.decoys}|${s.garments.join(',')}|${s.farm.knittingActive}|${s.farm.doorSlamUsed}|${s.farm.childSaved}|${s.farm.pawPrints}|${s.farm.catStallTimer > 0}|${s.farm.lastStitchFeedback}|${save.muted}|${auto}`;
     }
     if (s.phase === 'yule_lad' && s.yuleLad) {
       return `lad|${s.stopIndex}|${s.yuleLad.options.join(',')}|${auto}`;
     }
     if (s.phase === 'victory' && s.summary) {
-      return `victory|${s.summary.childrenSaved}|${s.summary.woolEarned}`;
+      return `victory|${s.summary.difficulty}|${s.summary.childrenSaved}|${s.summary.woolEarned}|${s.summary.retriesUsed}`;
     }
     if (s.phase === 'caught') {
-      return 'caught';
+      return `caught|${caughtMenuReady}|${s.canRetryStop}|${s.retriesRemaining}|${s.adaptiveHelpActive}|${s.difficulty}`;
     }
     const hintKey = s.totalRunTime < 7.0 ? 'hint1' : 'hint0';
-    return `play|${s.phase}|${s.stopIndex}|${s.wool}|${s.decoys}|${s.garments.join(',')}|${s.boons.join(',')}|${s.childrenStatus.join(',')}|${s.cat.attack.type ?? ''}:${s.cat.attack.stage}|${s.bannerTimer > 0 ? s.bannerText : ''}|${toastKey}|${hintKey}|${save.muted}|${auto}`;
+    return `play|${s.phase}|${s.difficulty}|${s.stopIndex}|${s.hearts}|${s.wool}|${s.decoys}|${s.garments.join(',')}|${s.boons.join(',')}|${s.childrenStatus.join(',')}|${s.cat.attack.type ?? ''}:${s.cat.attack.stage}|${s.tutorialHint}|${s.adaptiveHelpActive}|${s.bannerTimer > 0 ? s.bannerText : ''}|${toastKey}|${hintKey}|${save.muted}|${auto}`;
   }
 
   private rebuildDOM(
     s: SimulationSnapshot,
     save: SaveData,
-    autopilot: boolean
+    autopilot: boolean,
+    difficulty: Difficulty,
+    caughtMenuReady: boolean
   ): void {
     if (s.phase === 'caught') {
-      this.root.innerHTML = '';
+      this.renderCaught(s, caughtMenuReady);
       return;
     }
 
     if (s.phase === 'hub') {
-      this.renderHub(save, autopilot);
+      this.renderHub(save, autopilot, difficulty);
       return;
     }
 
@@ -226,7 +250,7 @@ export class UIManager {
     el?.blur?.();
   }
 
-  private renderHub(save: SaveData, autopilot: boolean): void {
+  private renderHub(save: SaveData, autopilot: boolean, difficulty: Difficulty): void {
     const startWool = SIM_CONFIG.baseStartWool + save.upgrades.wool_bag * 3;
 
     if (
@@ -314,6 +338,12 @@ export class UIManager {
             .join('')
         : `<span class="worn-chip">No garments worn</span>`;
 
+    const diffButtons = DIFFICULTIES.map((d) => {
+      const cfg = DIFFICULTY_CONFIGS[d];
+      const active = difficulty === d;
+      return `<button class="btn btn-small diff-btn ${active ? 'active' : ''} interactive" data-difficulty="${d}" aria-pressed="${active}" title="${cfg.description}">${cfg.label}</button>`;
+    }).join('');
+
     this.root.innerHTML = `
       <div class="hub-shell">
         <header class="hub-header">
@@ -343,6 +373,9 @@ export class UIManager {
               <button id="btn-toggle-ledger" class="btn btn-small interactive">
                 ${this.hubDrawerOpen ? 'Hide Gear ▾' : 'Wardrobe & Loom ▴'}
               </button>
+              <div class="difficulty-picker" role="group" aria-label="Difficulty">
+                ${diffButtons}
+              </div>
             </div>
 
             <div class="hub-cta-wrap">
@@ -359,8 +392,16 @@ export class UIManager {
     this.root.querySelector('#btn-toggle-ledger')?.addEventListener('click', () => {
       this.hubDrawerOpen = !this.hubDrawerOpen;
       this.lastStructureKey = '';
-      this.renderHub(save, autopilot);
+      this.renderHub(save, autopilot, difficulty);
       this.blurActive();
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-difficulty]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const next = el.dataset.difficulty as Difficulty;
+        this.callbacks.onSetDifficulty(next);
+        this.blurActive();
+      });
     });
 
     this.root.querySelector('#tab-wardrobe')?.addEventListener('click', () => {
@@ -368,7 +409,7 @@ export class UIManager {
       this.inspectedTitle = 'Wardrobe — Wear up to 2';
       this.inspectedBody = 'Gifting a worn garment at a farm saves a child instantly, losing its power.';
       this.lastStructureKey = '';
-      this.renderHub(save, autopilot);
+      this.renderHub(save, autopilot, difficulty);
       this.blurActive();
     });
     this.root.querySelector('#tab-loom')?.addEventListener('mouseenter', () => {
@@ -380,7 +421,7 @@ export class UIManager {
       this.inspectedTitle = 'Farmhouse Loom';
       this.inspectedBody = 'Spend wool banked from previous nights on lasting improvements.';
       this.lastStructureKey = '';
-      this.renderHub(save, autopilot);
+      this.renderHub(save, autopilot, difficulty);
       this.blurActive();
     });
 
@@ -462,6 +503,16 @@ export class UIManager {
       })
       .join('');
 
+    const hasSweater = s.garments.includes('sweater');
+    const heartsHtml =
+      Array.from({ length: s.maxHearts }, (_, i) => {
+        const full = i < s.hearts;
+        return `<span class="heart-pip ${full ? 'full' : 'lost'}">${full ? '♥' : '♡'}</span>`;
+      }).join('') +
+      (hasSweater
+        ? '<span class="heart-pip sweater" title="Lopapeysa 4th Heart">♥</span>'
+        : '');
+
     const garmentText =
       s.garments.length > 0
         ? s.garments.map((g) => GARMENTS[g].name).join(' · ')
@@ -481,25 +532,37 @@ export class UIManager {
       s.cat.attack.type &&
       (s.cat.attack.stage === 'telegraph' || s.cat.attack.stage === 'active')
     ) {
-      const cues: Record<string, { tell: string; key: string; action: string }> = {
-        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'JUMP' },
-        bite: { tell: 'Jaws open wide — Bite', key: cap('slide'), action: 'SLIDE' },
-        pounce: { tell: 'Shadow crouches — Pounce', key: '', action: 'KEEP RUNNING' },
+      const cues: Record<string, { tell: string; key: string; action: string; sym: string }> = {
+        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'JUMP', sym: '↑' },
+        bite: { tell: 'Jaws snap crimson — Bite', key: cap('slide'), action: 'SLIDE', sym: '↓' },
+        pounce: {
+          tell: 'Violet shadow crouches — Pounce',
+          key: '',
+          action: 'KEEP RUNNING',
+          sym: '⊘'
+        },
         gust: {
-          tell: 'Deep winter inhale — Gust',
+          tell: 'Ice-blue winter gale — Gust',
           key: s.garments.includes('scarf') ? '' : cap('brace'),
-          action: s.garments.includes('scarf') ? 'SCARF GLIDE' : 'BRACE'
+          action: s.garments.includes('scarf') ? 'SCARF GLIDE' : 'HOLD SLIDE',
+          sym: '🛡'
         }
       };
-      const c = cues[s.cat.attack.type];
+      const atkType = s.cat.attack.type;
+      const c = cues[atkType];
       const sightTag = s.cat.attack.earlyReveal ? ' · Gluggagægir' : '';
+      const hintLine = s.tutorialHint
+        ? `<div class="tutorial-hint">${s.tutorialHint}</div>`
+        : '';
       attackCueHtml = `
-        <div class="attack-callout">
+        <div class="attack-callout atk-${atkType}">
           <div class="callout-tell">${c.tell}${sightTag}</div>
           <div class="callout-action">
+            <span class="callout-symbol">${c.sym}</span>
             ${c.key}
             <span>${c.action}</span>
           </div>
+          ${hintLine}
         </div>
       `;
     }
@@ -577,6 +640,7 @@ export class UIManager {
           </div>
 
           <div class="hud-counters">
+            <span class="hud-hearts" aria-label="Warmth Hearts">${heartsHtml}</span>
             <span class="hud-stat">
               <span style="color:#ffd866">✦</span>
               <strong>${s.wool}/${s.maxWool}</strong>
@@ -656,6 +720,46 @@ export class UIManager {
         this.callbacks.onFarmGiveGarment(Number(el.dataset.giveGarment));
         this.blurActive();
       });
+    });
+  }
+
+  private renderCaught(s: SimulationSnapshot, menuReady: boolean): void {
+    const retryLabel = Number.isFinite(s.retriesRemaining)
+      ? `Try this stop again (${s.retriesRemaining} left)`
+      : 'Try this stop again (unlimited)';
+
+    const actionsHtml = menuReady
+      ? `
+        <div class="caught-actions">
+          ${
+            s.canRetryStop
+              ? `<button id="btn-caught-retry" class="btn btn-primary interactive">${retryLabel}</button>`
+              : ''
+          }
+          <button id="btn-caught-hub" class="btn btn-ghost caught-hub-btn interactive">Return to the Hearth</button>
+        </div>
+        ${
+          s.adaptiveHelpActive && s.canRetryStop
+            ? '<p class="caught-tired">The Cat seems tired.</p>'
+            : ''
+        }
+      `
+      : '';
+
+    this.root.innerHTML = `
+      <div class="caught-screen-ui">
+        <p class="caught-whisper">The Yule Cat found a loose thread...</p>
+        ${actionsHtml}
+      </div>
+    `;
+
+    this.root.querySelector('#btn-caught-retry')?.addEventListener('click', () => {
+      this.blurActive();
+      this.callbacks.onRetryStop();
+    });
+    this.root.querySelector('#btn-caught-hub')?.addEventListener('click', () => {
+      this.blurActive();
+      this.callbacks.onReturnHub();
     });
   }
 

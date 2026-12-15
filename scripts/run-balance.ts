@@ -1,8 +1,13 @@
 import { LastStitchSimulation } from '../src/game/simulation';
-import { AutopilotBot, DEFAULT_AUTOPILOT_PROFILE } from '../src/game/autopilot';
+import {
+  AutopilotBot,
+  HUMAN_LIKE_PROFILE,
+  PERFECT_PROFILE,
+  type AutopilotProfile
+} from '../src/game/autopilot';
 import { createDefaultSave } from '../src/storage';
 import { ALL_BOON_IDS, BOONS } from '../src/game/config';
-import type { BoonId } from '../src/types';
+import type { BoonId, Difficulty } from '../src/types';
 
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -19,14 +24,35 @@ interface PairReport {
   runs: number;
   wins: number;
   winRate: number;
+  avgHeartsLost: number;
+  avgRetriesUsed: number;
   avgMinLeash: number;
   avgChildrenSaved: number;
   avgDurationSec: number;
-  verdict: string;
 }
 
-function runPairSuite(label: string, boons: BoonId[], runsPerPair: number): PairReport {
+interface DifficultyAggregate {
+  difficulty: Difficulty;
+  winRate: number;
+  noBoonsWinRate: number;
+  avgHeartsLost: number;
+  avgRetriesUsed: number;
+  avgDurationSec: number;
+  avgChildrenSaved: number;
+  reports: PairReport[];
+}
+
+function runPairSuite(
+  difficulty: Difficulty,
+  label: string,
+  boons: BoonId[],
+  allowBoons: boolean,
+  profile: AutopilotProfile,
+  runsPerPair: number
+): PairReport {
   let wins = 0;
+  let totalHeartsLost = 0;
+  let totalRetriesUsed = 0;
   let totalMinLeash = 0;
   let totalChildren = 0;
   let totalDuration = 0;
@@ -35,186 +61,202 @@ function runPairSuite(label: string, boons: BoonId[], runsPerPair: number): Pair
   const dt = 1 / 60;
 
   for (let r = 0; r < runsPerPair; r++) {
-    const seed = 42000 + r * 997 + label.length * 131;
+    const seed = 42000 + r * 997 + label.length * 131 + difficulty.length * 53;
     const sim = new LastStitchSimulation(seed);
-    const bot = new AutopilotBot(DEFAULT_AUTOPILOT_PROFILE, makeRng(seed + 7));
+    const bot = new AutopilotBot(profile, makeRng(seed + 7));
     bot.setPreferredBoons(boons);
 
     sim.startRun(save, {
+      difficulty,
       garments: ['pompom_hat', 'socks'],
       forcedBoons: boons,
+      allowBoons,
       seed
     });
 
     let safetySteps = 0;
-    while (sim.phase !== 'victory' && sim.phase !== 'caught' && safetySteps < 60 * 360) {
+    let retriesThisRun = 0;
+    while (sim.phase !== 'victory' && safetySteps < 60 * 600) {
+      if (sim.phase === 'caught') {
+        if (sim.canRetryStop() && retriesThisRun < 12) {
+          sim.retryCheckpoint();
+          bot.reset();
+          retriesThisRun += 1;
+          continue;
+        }
+        break;
+      }
       const snap = sim.getSnapshot();
-      const frame = bot.computeInput(snap, dt);
-      sim.step(frame, dt);
+      sim.step(bot.computeInput(snap, dt), dt);
       safetySteps++;
     }
 
     const summary = sim.summary;
     if (summary) {
       if (summary.won) wins++;
+      totalHeartsLost += summary.heartsLost;
+      totalRetriesUsed += summary.retriesUsed;
       totalMinLeash += summary.minLeash;
       totalChildren += summary.childrenSaved;
       totalDuration += summary.durationSeconds;
     }
   }
 
-  const winRate = (wins / runsPerPair) * 100;
-  const avgMinLeash = totalMinLeash / runsPerPair;
-  const avgChildrenSaved = totalChildren / runsPerPair;
-  const avgDurationSec = totalDuration / runsPerPair;
-
-  // Fairness criteria: every boon pair must be reliably winnable (>=55% under imperfect human-jitter bot)
-  // AND none should trivialize the Yule Cat (avgMinLeash < 0.72 so the Cat still pressures the player!)
-  let verdict = 'BALANCED';
-  if (winRate < 55) verdict = 'TOO HARD';
-  else if (avgMinLeash > 0.72) verdict = 'TOO TRIVIAL';
-
   return {
     label,
     runs: runsPerPair,
     wins,
-    winRate,
-    avgMinLeash,
-    avgChildrenSaved,
-    avgDurationSec,
-    verdict
+    winRate: (wins / runsPerPair) * 100,
+    avgHeartsLost: totalHeartsLost / runsPerPair,
+    avgRetriesUsed: totalRetriesUsed / runsPerPair,
+    avgMinLeash: totalMinLeash / runsPerPair,
+    avgChildrenSaved: totalChildren / runsPerPair,
+    avgDurationSec: totalDuration / runsPerPair
   };
 }
 
-function runSuiteForProfile(
-  title: string,
-  profile: typeof DEFAULT_AUTOPILOT_PROFILE,
-  runsPerPair: number,
-  requireAllBalanced: boolean
-): boolean {
-  const pairs: Array<{ label: string; boons: BoonId[] }> = [
-    { label: 'No Boons (Baseline)', boons: [] }
+function runDifficultySuite(
+  difficulty: Difficulty,
+  profileName: string,
+  profile: AutopilotProfile,
+  runsPerPair: number
+): DifficultyAggregate {
+  const configs: Array<{ label: string; boons: BoonId[]; allowBoons: boolean }> = [
+    { label: 'No Boons (Baseline)', boons: [], allowBoons: false },
+    { label: 'Natural Draft (Real Run)', boons: [], allowBoons: true }
   ];
 
   for (let i = 0; i < ALL_BOON_IDS.length; i++) {
     for (let j = i + 1; j < ALL_BOON_IDS.length; j++) {
       const a = ALL_BOON_IDS[i];
       const b = ALL_BOON_IDS[j];
-      pairs.push({
+      configs.push({
         label: `${BOONS[a].ladName} + ${BOONS[b].ladName}`,
-        boons: [a, b]
+        boons: [a, b],
+        allowBoons: false
       });
     }
   }
 
-  console.log(`\n=== Last Stitch — ${title} (${runsPerPair} runs/pair) ===\n`);
-  const reports: PairReport[] = [];
-
-  for (const pair of pairs) {
-    let wins = 0;
-    let totalMinLeash = 0;
-    let totalChildren = 0;
-    let totalDuration = 0;
-    const save = createDefaultSave();
-    const dt = 1 / 60;
-
-    for (let r = 0; r < runsPerPair; r++) {
-      const seed = 42000 + r * 997 + pair.label.length * 131;
-      const sim = new LastStitchSimulation(seed);
-      const bot = new AutopilotBot(profile, makeRng(seed + 7));
-      bot.setPreferredBoons(pair.boons);
-      sim.startRun(save, {
-        garments: ['pompom_hat', 'socks'],
-        forcedBoons: pair.boons,
-        seed
-      });
-      let safetySteps = 0;
-      while (sim.phase !== 'victory' && sim.phase !== 'caught' && safetySteps < 60 * 360) {
-        const snap = sim.getSnapshot();
-        sim.step(bot.computeInput(snap, dt), dt);
-        safetySteps++;
-      }
-      if (sim.summary) {
-        if (sim.summary.won) wins++;
-        totalMinLeash += sim.summary.minLeash;
-        totalChildren += sim.summary.childrenSaved;
-        totalDuration += sim.summary.durationSeconds;
-      }
-    }
-
-    const winRate = (wins / runsPerPair) * 100;
-    const avgMinLeash = totalMinLeash / runsPerPair;
-    const avgChildrenSaved = totalChildren / runsPerPair;
-    const avgDurationSec = totalDuration / runsPerPair;
-    let verdict = 'BALANCED';
-    if (winRate < 55) verdict = 'TOO HARD';
-    else if (avgMinLeash > 0.72) verdict = 'TOO TRIVIAL';
-
-    reports.push({
-      label: pair.label,
-      runs: runsPerPair,
-      wins,
-      winRate,
-      avgMinLeash,
-      avgChildrenSaved,
-      avgDurationSec,
-      verdict
-    });
-  }
-
-  console.log(
-    'Boon Pair'.padEnd(36) +
-      'Win Rate'.padEnd(11) +
-      'Avg MinLeash'.padEnd(14) +
-      'Avg Saved'.padEnd(12) +
-      'Avg Time'.padEnd(11) +
-      'Status'
+  const reports = configs.map((c) =>
+    runPairSuite(difficulty, c.label, c.boons, c.allowBoons, profile, runsPerPair)
   );
-  console.log('-'.repeat(94));
+
+  const count = reports.length;
+  const winRate = reports.reduce((s, r) => s + r.winRate, 0) / count;
+  const noBoonsWinRate = reports[0].winRate;
+  const avgHeartsLost = reports.reduce((s, r) => s + r.avgHeartsLost, 0) / count;
+  const avgRetriesUsed = reports.reduce((s, r) => s + r.avgRetriesUsed, 0) / count;
+  const avgDurationSec = reports.reduce((s, r) => s + r.avgDurationSec, 0) / count;
+  const avgChildrenSaved = reports.reduce((s, r) => s + r.avgChildrenSaved, 0) / count;
+
+  console.log(`\n=== ${profileName} — Difficulty: ${difficulty.toUpperCase()} (${runsPerPair} runs/set) ===`);
+  console.log(
+    'Boon Set'.padEnd(32) +
+      'Win%'.padEnd(9) +
+      'HeartsLost'.padEnd(12) +
+      'Retries'.padEnd(9) +
+      'NightLen'.padEnd(10) +
+      'Saved'.padEnd(9) +
+      'MinLeash'
+  );
+  console.log('-'.repeat(92));
   for (const r of reports) {
     console.log(
-      r.label.padEnd(36) +
-        `${r.winRate.toFixed(1)}%`.padEnd(11) +
-        `${(r.avgMinLeash * 100).toFixed(1)}%`.padEnd(14) +
-        `${r.avgChildrenSaved.toFixed(2)}/3`.padEnd(12) +
-        `${r.avgDurationSec.toFixed(1)}s`.padEnd(11) +
-        r.verdict
+      r.label.padEnd(32) +
+        `${r.winRate.toFixed(1)}%`.padEnd(9) +
+        `${r.avgHeartsLost.toFixed(2)}`.padEnd(12) +
+        `${r.avgRetriesUsed.toFixed(2)}`.padEnd(9) +
+        `${r.avgDurationSec.toFixed(1)}s`.padEnd(10) +
+        `${r.avgChildrenSaved.toFixed(2)}/3`.padEnd(9) +
+        `${(r.avgMinLeash * 100).toFixed(1)}%`
     );
   }
-
-  if (!requireAllBalanced) return true;
-  const failures = reports.filter(
-    (r) => r.label !== 'No Boons (Baseline)' && r.verdict !== 'BALANCED'
+  console.log('-'.repeat(92));
+  console.log(
+    `OVERALL (${difficulty})`.padEnd(32) +
+      `${winRate.toFixed(1)}%`.padEnd(9) +
+      `${avgHeartsLost.toFixed(2)}`.padEnd(12) +
+      `${avgRetriesUsed.toFixed(2)}`.padEnd(9) +
+      `${avgDurationSec.toFixed(1)}s`.padEnd(10) +
+      `${avgChildrenSaved.toFixed(2)}/3`
   );
-  return failures.length === 0;
+
+  return {
+    difficulty,
+    winRate,
+    noBoonsWinRate,
+    avgHeartsLost,
+    avgRetriesUsed,
+    avgDurationSec,
+    avgChildrenSaved,
+    reports
+  };
 }
 
 function main(): void {
-  const okStandard = runSuiteForProfile(
-    'Attentive Player Profile',
-    DEFAULT_AUTOPILOT_PROFILE,
-    30,
-    true
-  );
+  const runsPerPair = 40;
+  const cozyHuman = runDifficultySuite('cozy', 'Human-Like Bot', HUMAN_LIKE_PROFILE, runsPerPair);
+  const classicHuman = runDifficultySuite('classic', 'Human-Like Bot', HUMAN_LIKE_PROFILE, runsPerPair);
+  const hardHuman = runDifficultySuite('hard', 'Human-Like Bot', HUMAN_LIKE_PROFILE, runsPerPair);
 
-  runSuiteForProfile(
-    'High-Mistake Stress Profile (Verifies Caught Pressure)',
+  const classicPerfect = runDifficultySuite('classic', 'Perfect Bot', PERFECT_PROFILE, 20);
+  const hardPerfect = runDifficultySuite('hard', 'Perfect Bot', PERFECT_PROFILE, 20);
+
+  console.log('\n=== Balance Target Verification ===');
+  const checks: Array<{ name: string; pass: boolean; actual: string; target: string }> = [
     {
-      reactionAccuracy: 0.45,
-      obstacleAccuracy: 0.62,
-      reactionDelay: 0.36,
-      knitRhythmAccuracy: 0.6
+      name: 'Human-Like Cozy Win Rate',
+      pass: cozyHuman.winRate >= 85,
+      actual: `${cozyHuman.winRate.toFixed(1)}%`,
+      target: '>= 85%'
     },
-    30,
-    false
-  );
+    {
+      name: 'Human-Like Classic Win Rate (Overall)',
+      pass: classicHuman.winRate >= 50 && classicHuman.winRate <= 70,
+      actual: `${classicHuman.winRate.toFixed(1)}%`,
+      target: '50% - 70%'
+    },
+    {
+      name: 'Human-Like Classic No Boons Win Rate',
+      pass: classicHuman.noBoonsWinRate >= 50 && classicHuman.noBoonsWinRate <= 75,
+      actual: `${classicHuman.noBoonsWinRate.toFixed(1)}%`,
+      target: '50% - 75% (wins most of the time)'
+    },
+    {
+      name: 'Human-Like Hard Win Rate',
+      pass: hardHuman.winRate >= 15 && hardHuman.winRate <= 35,
+      actual: `${hardHuman.winRate.toFixed(1)}%`,
+      target: '15% - 35%'
+    },
+    {
+      name: 'Perfect Classic Win Rate',
+      pass: classicPerfect.winRate >= 90,
+      actual: `${classicPerfect.winRate.toFixed(1)}%`,
+      target: '>= 90%'
+    },
+    {
+      name: 'Perfect Hard Win Rate',
+      pass: hardPerfect.winRate >= 90,
+      actual: `${hardPerfect.winRate.toFixed(1)}%`,
+      target: '>= 90%'
+    },
+    {
+      name: 'Classic Night Length',
+      pass: classicHuman.avgDurationSec >= 180 && classicHuman.avgDurationSec <= 300,
+      actual: `${classicHuman.avgDurationSec.toFixed(1)}s`,
+      target: '180s - 300s (3-5 min)'
+    }
+  ];
 
-  console.log('');
-  if (!okStandard) {
-    console.error('Balance check flagged pair(s) in standard profile.');
+  let allPass = true;
+  for (const c of checks) {
+    console.log(`${c.pass ? 'PASS' : 'FAIL'} | ${c.name.padEnd(38)} | ${c.actual.padEnd(10)} | Target: ${c.target}`);
+    if (!c.pass) allPass = false;
+  }
+
+  if (!allPass) {
     process.exitCode = 1;
-  } else {
-    console.log('Verified: All 6 pairwise boon combinations are winnable and none trivialize the Yule Cat!');
   }
 }
 

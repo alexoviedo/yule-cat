@@ -8,6 +8,7 @@ import {
   CAT_STALK_META,
   type CatAtlasClipMeta
 } from '../art/catVideoMeta';
+import { ATTACK_COLORS } from '../game/config';
 import type { SimulationSnapshot } from '../types';
 import { zToRenderOrder } from './depthOrder';
 
@@ -33,6 +34,9 @@ const SIDE_META: Record<SideClipId, CatAtlasClipMeta> = {
   attack: CAT_ATTACK_META
 };
 
+const BASE_AMBER_EYE = new THREE.Color(0xffb833);
+const WHITE_TINT = new THREE.Color(1, 1, 1);
+
 function lerpFrameIndex(start: number, end: number, t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
   return Math.round(start + (end - start) * clamped);
@@ -57,11 +61,14 @@ function lerpFrameIndex(start: number, end: number, t: number): number {
  */
 export class CatRig {
   public readonly root = new THREE.Group();
+  public motionScale = 1;
+  public qualityTier: 'high' | 'medium' | 'low' = 'high';
 
   private readonly sideGroup = new THREE.Group();
   private readonly sideVisualPivot = new THREE.Group();
   private readonly sideAtlasMat: THREE.ShaderMaterial;
   private readonly sideMesh: THREE.Mesh;
+  private readonly sideAttackGlow: THREE.Mesh;
   private readonly sideTextures: Record<SideClipId, THREE.Texture>;
   private readonly eyeFlareL: THREE.Mesh;
   private readonly eyeTrails: THREE.Mesh[] = [];
@@ -82,6 +89,7 @@ export class CatRig {
   private readonly chargeVisualPivot = new THREE.Group();
   private readonly chargeAtlasMat: THREE.ShaderMaterial;
   private readonly chargeMesh: THREE.Mesh;
+  private readonly chargeAttackGlow: THREE.Mesh;
   private readonly chargeShadow: THREE.Mesh;
   private readonly chargeEyeL: THREE.Mesh;
   private readonly chargeEyeR: THREE.Mesh;
@@ -109,6 +117,10 @@ export class CatRig {
   private smoothInhale = 0;
   private smoothDistract = 0;
   private slashFlash = 0;
+  private readonly liveGlowColor = new THREE.Color(0xffb833);
+  private readonly targetGlowColor = new THREE.Color(0xffb833);
+  private readonly tmpTintColor = new THREE.Color(1, 1, 1);
+  private attackGlowWeight = 0;
 
   constructor(assets: PaintedAssets) {
     this.sideTextures = {
@@ -147,6 +159,22 @@ export class CatRig {
     this.sideMesh.frustumCulled = false;
     this.sideMesh.renderOrder = 14;
     this.sideVisualPivot.add(this.sideMesh);
+
+    // Wide feathered colour-coded telegraph aura behind the Cat (zero hard outlines)
+    this.sideAttackGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(SIDE_W * 1.12, SIDE_H * 1.15),
+      new THREE.MeshBasicMaterial({
+        map: assets.warmGlow,
+        color: 0xffca3a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.sideAttackGlow.position.set(0, SIDE_H * 0.44, -0.06);
+    this.sideAttackGlow.renderOrder = 12;
+    this.sideVisualPivot.add(this.sideAttackGlow);
 
     const makeFlare = (size = 1.15) =>
       new THREE.Mesh(
@@ -293,6 +321,21 @@ export class CatRig {
     this.chargeMesh.renderOrder = 13;
     this.chargeVisualPivot.add(this.chargeMesh);
 
+    this.chargeAttackGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(CHARGE_W * 1.15, CHARGE_H * 1.12),
+      new THREE.MeshBasicMaterial({
+        map: assets.warmGlow,
+        color: 0xffca3a,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.chargeAttackGlow.position.set(0, CHARGE_H * 0.48, -0.06);
+    this.chargeAttackGlow.renderOrder = 12;
+    this.chargeVisualPivot.add(this.chargeAttackGlow);
+
     this.chargeEyeL = makeFlare(1.1);
     this.chargeEyeR = makeFlare(1.1);
     this.chargeEyeL.renderOrder = 17;
@@ -360,6 +403,29 @@ export class CatRig {
     this.root.visible = true;
     const leash = cat.leash;
     const isMidnight = phase === 'midnight';
+    const atk = cat.attack;
+
+    const atkTelegraphing =
+      atk.type !== null && (atk.stage === 'telegraph' || atk.stage === 'active');
+    let targetGlowW = 0;
+    if (atkTelegraphing && atk.type) {
+      this.targetGlowColor.setHex(ATTACK_COLORS[atk.type]);
+      const prog =
+        atk.stage === 'active'
+          ? 1.0
+          : 0.42 +
+            0.58 * (1 - Math.max(0, atk.timer / Math.max(0.01, atk.telegraphDuration)));
+      const pulse = this.motionScale < 1 ? 1.0 : 0.9 + 0.1 * Math.sin(time * 14);
+      targetGlowW = prog * pulse;
+    } else {
+      this.targetGlowColor.copy(BASE_AMBER_EYE);
+    }
+    const glowBlend = 1 - Math.exp(-dt * 12);
+    this.attackGlowWeight += (targetGlowW - this.attackGlowWeight) * glowBlend;
+    this.liveGlowColor.lerp(this.targetGlowColor, glowBlend);
+
+    const glowCap = this.qualityTier === 'low' ? 0.34 : 0.62;
+    this.tmpTintColor.copy(WHITE_TINT).lerp(this.liveGlowColor, this.attackGlowWeight * 0.28);
 
     // === HEAD-ON Z-CORRIDOR MIDNIGHT CHARGE (17-FRAME BOUNDING ATLAS) ===
     if (isMidnight) {
@@ -376,6 +442,7 @@ export class CatRig {
 
       // Dynamic Z-depth occlusion along the Midnight corridor
       this.chargeShadow.renderOrder = zToRenderOrder(catZ, -6);
+      this.chargeAttackGlow.renderOrder = zToRenderOrder(catZ, -1);
       this.chargeMesh.renderOrder = zToRenderOrder(catZ, 0);
       this.chargeEyeL.renderOrder = zToRenderOrder(catZ, 2);
       this.chargeEyeR.renderOrder = zToRenderOrder(catZ, 2);
@@ -387,10 +454,16 @@ export class CatRig {
 
       this.chargeAtlasMat.uniforms.uFrameA.value = chargeFrame;
       this.chargeAtlasMat.uniforms.uClipBlend.value = 0.0;
+      (this.chargeAtlasMat.uniforms.uTint.value as THREE.Color).copy(this.tmpTintColor);
 
       const isMidnightStrike = cat.attack.stage === 'active';
       const strikeBoost = isMidnightStrike ? 1.07 : 1.0;
       this.chargeVisualPivot.scale.set(strikeBoost, strikeBoost, 1);
+
+      const chgGlowMat = this.chargeAttackGlow.material as THREE.MeshBasicMaterial;
+      chgGlowMat.color.copy(this.liveGlowColor);
+      chgGlowMat.opacity = this.attackGlowWeight * glowCap;
+      this.chargeAttackGlow.scale.setScalar(0.95 + this.attackGlowWeight * 0.16);
 
       const fm = chgMeta.frames[chargeFrame];
       const eyeLX = fm.eyeLNX * CHARGE_W;
@@ -404,8 +477,11 @@ export class CatRig {
       this.chargeEyeR.position.set(eyeRX, eyeRY, 0.12);
       this.chargeEyeL.scale.setScalar(eyeScale);
       this.chargeEyeR.scale.setScalar(eyeScale);
+      (this.chargeEyeL.material as THREE.MeshBasicMaterial).color.copy(this.liveGlowColor);
+      (this.chargeEyeR.material as THREE.MeshBasicMaterial).color.copy(this.liveGlowColor);
+      this.chargeLight.color.copy(this.liveGlowColor);
       this.chargeLight.position.set((eyeLX + eyeRX) * 0.5, (eyeLY + eyeRY) * 0.5 + 0.3, 3.0);
-      this.chargeLight.intensity = 7.5 + cat.eyeFlare * 9.5 + (1 - leash) * 4.5;
+      this.chargeLight.intensity = 7.5 + cat.eyeFlare * 9.5 + (1 - leash) * 4.5 + this.attackGlowWeight * 3.5;
 
       if (chargeFrame !== this.prevChargeFrame) {
         if (!isDistracted && chgMeta.pawPlantFrames.includes(chargeFrame)) {
@@ -427,7 +503,6 @@ export class CatRig {
     this.chargeGroup.visible = false;
 
     const playerWorldX = -player.x;
-    const atk = cat.attack;
     const isSwipe = atk.type === 'swipe' && atk.stage !== 'idle';
     const isBite = atk.type === 'bite' && atk.stage !== 'idle';
     const isPounce = atk.type === 'pounce' && atk.stage !== 'idle';
@@ -549,6 +624,7 @@ export class CatRig {
     // Dynamic Z-depth occlusion (foreground roadside props & near obstacles properly occlude Cat + eye flare!)
     this.groundShadow.renderOrder = zToRenderOrder(this.smoothVisualZ, -6);
     this.pounceShadow.renderOrder = zToRenderOrder(this.smoothVisualZ, -5);
+    this.sideAttackGlow.renderOrder = zToRenderOrder(this.smoothVisualZ, -1);
     this.sideMesh.renderOrder = zToRenderOrder(this.smoothVisualZ, 0);
     this.eyeFlareL.renderOrder = zToRenderOrder(this.smoothVisualZ, 2);
     this.clawSlashMesh.renderOrder = zToRenderOrder(this.smoothVisualZ + 0.45, 0);
@@ -654,6 +730,12 @@ export class CatRig {
       this.sideAtlasMat.uniforms.uFrameB.value = this.activeFrameIdx;
       this.sideAtlasMat.uniforms.uClipBlend.value = this.clipBlend;
     }
+    (this.sideAtlasMat.uniforms.uTint.value as THREE.Color).copy(this.tmpTintColor);
+
+    const sideGlowMat = this.sideAttackGlow.material as THREE.MeshBasicMaterial;
+    sideGlowMat.color.copy(this.liveGlowColor);
+    sideGlowMat.opacity = this.attackGlowWeight * glowCap;
+    this.sideAttackGlow.scale.setScalar(0.95 + this.attackGlowWeight * 0.16);
 
     // Cross-clip world scale & airborne leap accents
     const prevScale = SIDE_META[this.prevClip].worldScale;
@@ -689,7 +771,9 @@ export class CatRig {
     const flareScale =
       0.56 + cat.eyeFlare * 0.68 + (1 - leash) * 0.16 + Math.sin(time * 6.5) * 0.03;
     this.eyeFlareL.scale.setScalar(flareScale);
-    this.eyeLight.intensity = 4.8 + cat.eyeFlare * 9.8 + (1 - leash) * 3.6;
+    (this.eyeFlareL.material as THREE.MeshBasicMaterial).color.copy(this.liveGlowColor);
+    this.eyeLight.color.copy(this.liveGlowColor);
+    this.eyeLight.intensity = 4.8 + cat.eyeFlare * 9.8 + (1 - leash) * 3.6 + this.attackGlowWeight * 3.5;
 
     // Update amber eye-trail ribbons (glowing streak behind eye during attacks or tight leash)
     const trailStrength = Math.min(
@@ -710,6 +794,7 @@ export class CatRig {
       const pt = this.eyeTrailHistory[i];
       mesh.position.set(pt.x + (i + 1) * 0.42, pt.y + (i + 1) * 0.03, 0.06);
       const tMat = mesh.material as THREE.MeshBasicMaterial;
+      tMat.color.copy(this.liveGlowColor);
       tMat.opacity = trailStrength * (0.46 - i * 0.13);
       mesh.scale.set(0.85 + trailStrength * 0.55, 0.7 + trailStrength * 0.3, 1);
     }

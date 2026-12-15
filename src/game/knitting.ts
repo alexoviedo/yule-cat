@@ -1,5 +1,5 @@
 import type { BoonId, FarmBeatState, GarmentId, InputFrame, SimEvent } from '../types';
-import { FARM_STOPS, SIM_CONFIG } from './config';
+import { DIFFICULTY_CONFIGS, FARM_STOPS, SIM_CONFIG, type DifficultyConfig } from './config';
 
 /**
  * Farm Beat State Machine (~20-30s high-tension survival dilemma):
@@ -12,11 +12,16 @@ import { FARM_STOPS, SIM_CONFIG } from './config';
 export function createFarmBeatState(
   stopIndex: number,
   knitUpgradeLevel: number,
-  startingLeash: number
+  startingLeash: number,
+  diffCfg: DifficultyConfig = DIFFICULTY_CONFIGS.classic,
+  adaptiveHelp = false
 ): FarmBeatState {
   const idx = Math.max(0, Math.min(FARM_STOPS.length - 1, stopIndex - 1));
   const stopInfo = FARM_STOPS[idx];
-  const basePawInterval = SIM_CONFIG.farmBasePawInterval[idx];
+  const basePawInterval =
+    SIM_CONFIG.farmBasePawInterval[idx] *
+    diffCfg.farmPawIntervalMult *
+    (adaptiveHelp ? SIM_CONFIG.adaptiveHelpFarmPawMult : 1);
 
   // If the Cat was close at the end of the road, 1–2 distant paw tracks are already visible!
   const initialPaws = startingLeash < 0.35 ? 2 : startingLeash < 0.55 ? 1 : 0;
@@ -69,7 +74,9 @@ export function updateFarmBeat(
   boons: BoonId[],
   knitUpgradeLevel: number,
   dt: number,
-  events: SimEvent[]
+  events: SimEvent[],
+  diffCfg: DifficultyConfig = DIFFICULTY_CONFIGS.classic,
+  adaptiveHelp = false
 ): FarmTickResult {
   const result: FarmTickResult = {
     done: false,
@@ -154,10 +161,10 @@ export function updateFarmBeat(
         farm.knittingActive = true;
         result.woolSpent = SIM_CONFIG.farmKnitWoolCost;
         // Count the initiating tap as the first stitch too!
-        applyStitchTap(farm, knitUpgradeLevel, events);
+        applyStitchTap(farm, knitUpgradeLevel, events, diffCfg, adaptiveHelp);
       }
     } else {
-      applyStitchTap(farm, knitUpgradeLevel, events);
+      applyStitchTap(farm, knitUpgradeLevel, events, diffCfg, adaptiveHelp);
     }
 
     if (farm.knittingActive && farm.stitchProgress >= farm.stitchTarget) {
@@ -195,11 +202,17 @@ export function updateFarmBeat(
 function applyStitchTap(
   farm: FarmBeatState,
   knitUpgradeLevel: number,
-  events: SimEvent[]
+  events: SimEvent[],
+  diffCfg: DifficultyConfig,
+  adaptiveHelp: boolean
 ): void {
   // Distance to beat pulse at phase 0.0 / 1.0
   const distToBeat = Math.min(farm.beatPhase, 1 - farm.beatPhase);
-  const cleanWindow = 0.2 + knitUpgradeLevel * 0.04;
+  const cleanWindow =
+    0.2 +
+    knitUpgradeLevel * 0.04 +
+    diffCfg.farmCleanWindowBonus +
+    (adaptiveHelp ? SIM_CONFIG.adaptiveHelpFarmWindowBonus : 0);
 
   if (distToBeat <= cleanWindow) {
     farm.stitchProgress += 1.42;

@@ -1,4 +1,13 @@
-import type { BoonDef, BoonId, GarmentDef, GarmentId, LoomUpgradeDef, LoomUpgradeId } from '../types';
+import type {
+  BoonDef,
+  BoonId,
+  CatAttackType,
+  Difficulty,
+  GarmentDef,
+  GarmentId,
+  LoomUpgradeDef,
+  LoomUpgradeId
+} from '../types';
 
 export const GARMENTS: Record<GarmentId, GarmentDef> = {
   socks: {
@@ -41,8 +50,8 @@ export const GARMENTS: Record<GarmentId, GarmentDef> = {
     id: 'sweater',
     name: 'Lopapeysa Sweater',
     icelandic: 'Lopapeysa',
-    shortAbility: 'Survive one bite',
-    description: 'Thick Icelandic yoke wool absorbs one direct Cat strike or bite, shredding on impact.',
+    shortAbility: 'Extra 4th heart',
+    description: 'Thick Icelandic yoke wool grants a 4th Warmth Heart that shreds on a direct Cat strike.',
     color: '#8f332c',
     accent: '#e7d7bf'
   }
@@ -70,7 +79,7 @@ export const BOONS: Record<BoonId, BoonDef> = {
     ladName: 'Gluggagægir',
     title: 'Window-Peeper',
     shortTag: 'Early attack tells',
-    description: 'Spot the Yule Cat’s next attack +0.45s earlier with a glowing window rune, even through snow whiteouts.',
+    description: 'Spot the Yule Cat’s next attack +0.15s earlier with a glowing window rune, even through snow whiteouts.',
     accent: '#f2c14e'
   },
   bjugnakraekir: {
@@ -78,7 +87,7 @@ export const BOONS: Record<BoonId, BoonDef> = {
     ladName: 'Bjúgnakrækir',
     title: 'Sausage-Swiper',
     shortTag: 'Sausage decoys hold longer',
-    description: 'Toss smoky sausages instead of pompoms (+1 decoy per stop) that distract the Cat 75% longer.',
+    description: 'Toss smoky sausages instead of pompoms (+1 decoy, cap 3) that distract the Cat 35% longer.',
     accent: '#c95c38'
   },
   stufur: {
@@ -140,9 +149,12 @@ export const FARM_STOPS = [
 ] as const;
 
 export const SIM_CONFIG = {
-  // Run pacing: 3 stops (~34s road + ~18-24s farm) + ~38s midnight = ~3.1-3.6 min full run
-  roadDurations: [32, 35, 36] as const,
-  midnightDuration: 38,
+  // Run pacing: 3 stops (26-38s road + ~10s farm) + 78s midnight = ~3.6-4.2 min full run
+  roadDurations: [26, 31, 38] as const,
+  midnightDuration: 78,
+
+  // Warmth Hearts
+  maxHearts: 3,
 
   // Physics
   gravity: 34,
@@ -159,33 +171,128 @@ export const SIM_CONFIG = {
   baseStartWool: 5,
   baseMaxWool: 18,
   farmKnitWoolCost: 5,
-  decoyRechargeSeconds: 12.5,
+  decoyRechargeSeconds: 16.0,
 
-  // Leash & Cat AI
-  stopTargetLeash: [0.72, 0.56, 0.46, 0.35] as const, // Stop 1, 2, 3, Midnight
+  // Leash & Cat AI (Classic baseline)
+  stopTargetLeash: [0.80, 0.70, 0.60, 0.50] as const, // Stop 1, 2, 3, Midnight
   leashDriftRate: 0.068,
   minTelegraphSeconds: 0.75, // Strict fairness floor from spec
-  stopTelegraphBase: [0.95, 0.84, 0.80, 0.76] as const,
-  gluggagaegirBonusTelegraph: 0.45,
+  stopTelegraphBase: [1.20, 1.10, 0.98, 0.82] as const,
+  stopAttackCooldownBase: [4.5, 3.85, 3.45, 2.65] as const,
+  gluggagaegirBonusTelegraph: 0.15,
 
-  // Damage / Leash penalties
-  obstacleLeashHit: 0.17,
-  catAttackLeashHit: 0.28,
-  gustUnbracedLeashHit: 0.21,
-  cleanDodgeLeashRelief: 0.042,
-  doorSlamLeashRelief: 0.12,
-  doorSlamStallSeconds: 1.75,
+  // Adaptive help (triggers after 2 catches in a row on the same stop)
+  adaptiveHelpTelegraphBonus: 0.15,
+  adaptiveHelpLeashReliefBonus: 0.02,
+  adaptiveHelpTargetLeashBonus: 0.08,
+  adaptiveHelpHitScale: 0.80,
+  adaptiveHelpFarmPawMult: 1.18,
+  adaptiveHelpFarmWindowBonus: 0.05,
+
+  // Damage / Leash penalties (Classic baseline)
+  obstacleLeashHit: 0.10,
+  catAttackLeashHit: 0.18,
+  gustUnbracedLeashHit: 0.14,
+  cleanDodgeLeashRelief: 0.08,
+  doorSlamLeashRelief: 0.07,
+  doorSlamStallSeconds: 0.75,
   decoyPompomStallRoad: 2.5,
-  decoySausageMultiplier: 1.75,
-  decoyLeashRelief: 0.15,
-  decoySausageLeashRelief: 0.21,
+  decoySausageMultiplier: 1.35,
+  decoyLeashRelief: 0.13,
+  decoySausageLeashRelief: 0.16,
 
   // Farm Beat (~5s rhythm knit + paw track tension)
-  farmBasePawInterval: [1.48, 1.32, 1.18] as const,
+  farmBasePawInterval: [1.55, 1.40, 1.25] as const,
   farmMaxPawPrints: 10,
   farmBeatPeriod: 0.84, // ~6 beats = ~5.0 seconds
   farmDoorStallBase: 2.5,
   farmDoorStallHurdaskellir: 4.5,
   farmDecoyStallBase: 3.3,
   farmDecoyStallSausage: 5.6
+};
+
+export interface DifficultyConfig {
+  id: Difficulty;
+  label: string;
+  description: string;
+  roadSpeedMult: number;
+  stopTargetLeash: readonly [number, number, number, number];
+  cleanDodgeLeashRelief: number;
+  catAttackLeashHit: number;
+  gustUnbracedLeashHit: number;
+  obstacleLeashHit: number;
+  stopTelegraphBase: readonly [number, number, number, number];
+  stopAttackCooldownBase: readonly [number, number, number, number];
+  farmCleanWindowBonus: number;
+  farmPawIntervalMult: number;
+  maxRetries: number;
+  farmHeartRefill: 'full' | 1;
+}
+
+export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
+  cozy: {
+    id: 'cozy',
+    label: 'Cozy',
+    description: 'Slower road, +0.3s warnings, wider knit timing, full heart refills, unlimited retries.',
+    roadSpeedMult: 0.90,
+    stopTargetLeash: [0.85, 0.76, 0.68, 0.58],
+    cleanDodgeLeashRelief: 0.10,
+    catAttackLeashHit: 0.14,
+    gustUnbracedLeashHit: 0.11,
+    obstacleLeashHit: 0.08,
+    stopTelegraphBase: [1.50, 1.40, 1.30, 1.20],
+    stopAttackCooldownBase: [5.4, 4.7, 4.2, 3.6],
+    farmCleanWindowBonus: 0.10,
+    farmPawIntervalMult: 1.20,
+    maxRetries: Infinity,
+    farmHeartRefill: 'full'
+  },
+  classic: {
+    id: 'classic',
+    label: 'Classic',
+    description: 'Fair picture-book chase with 3 Warmth Hearts, full farm refills, and 2 stop retries.',
+    roadSpeedMult: 1.0,
+    stopTargetLeash: SIM_CONFIG.stopTargetLeash,
+    cleanDodgeLeashRelief: SIM_CONFIG.cleanDodgeLeashRelief,
+    catAttackLeashHit: SIM_CONFIG.catAttackLeashHit,
+    gustUnbracedLeashHit: SIM_CONFIG.gustUnbracedLeashHit,
+    obstacleLeashHit: SIM_CONFIG.obstacleLeashHit,
+    stopTelegraphBase: SIM_CONFIG.stopTelegraphBase,
+    stopAttackCooldownBase: SIM_CONFIG.stopAttackCooldownBase,
+    farmCleanWindowBonus: 0.0,
+    farmPawIntervalMult: 1.0,
+    maxRetries: 2,
+    farmHeartRefill: 'full'
+  },
+  hard: {
+    id: 'hard',
+    label: 'Hard',
+    description: 'Fierce winter hunt: tighter warnings, no stop retries, and 1 heart restored per farm.',
+    roadSpeedMult: 1.02,
+    stopTargetLeash: [0.74, 0.62, 0.52, 0.42],
+    cleanDodgeLeashRelief: 0.06,
+    catAttackLeashHit: 0.21,
+    gustUnbracedLeashHit: 0.16,
+    obstacleLeashHit: 0.12,
+    stopTelegraphBase: [1.08, 1.00, 0.92, 0.80],
+    stopAttackCooldownBase: [4.30, 3.70, 3.30, 2.52],
+    farmCleanWindowBonus: 0.0,
+    farmPawIntervalMult: 0.95,
+    maxRetries: 0,
+    farmHeartRefill: 1
+  }
+};
+
+export const ATTACK_COLORS: Record<CatAttackType, number> = {
+  swipe: 0xffca3a,
+  bite: 0xff4f5e,
+  gust: 0x5ce1ff,
+  pounce: 0xd67bff
+};
+
+export const ATTACK_TUTORIAL_HINTS: Record<CatAttackType, string> = {
+  swipe: 'Low claw swipe — JUMP over it!',
+  bite: 'High snapping jaws — SLIDE underneath!',
+  gust: 'Freezing gale — HOLD SLIDE to brace!',
+  pounce: 'Shadow pounce — KEEP RUNNING, do not quick-knit!'
 };

@@ -526,6 +526,10 @@ export class SoundEngine {
           this.playTone(340, 520, 0.22, 'sawtooth', 0.12);
           this.play('hit1', { vol: 0.6, rate: 1.4 });
           break;
+        case 'heart_refill':
+          this.playScheduledNote(523.25, 0, 0.22, 'triangle', 0.13);
+          this.playScheduledNote(659.25, 0.09, 0.26, 'triangle', 0.14);
+          break;
         case 'dodge_clean':
           this.playTone(440, 554, 0.08, 'sine', 0.07);
           this.play('swish3', { vol: 0.35, rate: 1.4 });
@@ -637,20 +641,49 @@ export class SoundEngine {
 
   private playCatTelegraph(attack?: string): void {
     if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
     if (attack === 'swipe') {
-      this.play('growl2', { vol: 0.85, rate: 0.85 });
-      this.playTone(220, 480, 0.26, 'sawtooth', 0.05);
+      // Rising bright claw whistle -> JUMP
+      this.play('growl2', { vol: 0.72, rate: 0.92 });
+      this.play('swish1', { vol: 0.55, rate: 1.35 });
+      this.playTone(330, 740, 0.34, 'triangle', 0.12);
+      this.playTone(220, 520, 0.30, 'sawtooth', 0.045);
     } else if (attack === 'bite') {
-      this.play('growl1', { vol: 0.95, rate: 0.9 });
-      this.playTone(160, 88, 0.28, 'sawtooth', 0.06);
-    } else if (attack === 'pounce') {
-      this.play('growl3', { vol: 0.9, rate: 0.75 });
-      this.playTone(120, 195, 0.3, 'triangle', 0.08);
+      // Falling jaw snap + double-click -> SLIDE
+      this.play('growl1', { vol: 0.85, rate: 0.82 });
+      this.play('click1', { vol: 0.65, rate: 0.65, delay: 0.02 });
+      this.play('click1', { vol: 0.75, rate: 0.58, delay: 0.14 });
+      this.playTone(420, 105, 0.32, 'sawtooth', 0.085);
     } else if (attack === 'gust') {
-      // A long inhale: wind swells under a deep roar.
-      this.play('roar', { vol: 0.6, rate: 0.5 });
-      this.playSnowCrunch(0.28, 620);
-      this.playTone(280, 560, 0.36, 'sine', 0.09);
+      // Sweeping filtered winter gale + hollow icy fifth -> BRACE / GLIDE
+      this.play('roar', { vol: 0.58, rate: 0.52 });
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(320, now);
+        filter.frequency.exponentialRampToValueAtTime(1450, now + 0.55);
+        filter.Q.value = 3.2;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.18);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.sfx);
+        src.start(now, 0, 0.65);
+      }
+      this.playScheduledNote(587.33, 0.04, 0.32, 'sine', 0.075);
+      this.playScheduledNote(880.0, 0.08, 0.30, 'sine', 0.055);
+    } else if (attack === 'pounce') {
+      // Urgent double-heartbeat + staccato warning -> KEEP RUNNING
+      this.play('growl3', { vol: 0.78, rate: 0.74 });
+      this.play('thud', { vol: 0.8, rate: 0.68, delay: 0 });
+      this.play('thud', { vol: 0.85, rate: 0.74, delay: 0.18 });
+      this.playScheduledNote(293.66, 0.02, 0.11, 'triangle', 0.09);
+      this.playScheduledNote(329.63, 0.14, 0.11, 'triangle', 0.09);
+      this.playScheduledNote(293.66, 0.26, 0.14, 'triangle', 0.08);
     }
   }
 

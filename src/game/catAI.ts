@@ -6,17 +6,20 @@ import type {
   RoadObstacle,
   SimEvent
 } from '../types';
-import { SIM_CONFIG } from './config';
+import { DIFFICULTY_CONFIGS, SIM_CONFIG, type DifficultyConfig } from './config';
 
 /**
  * Yule Cat AI & Fairness Engine:
  * - Dynamic leash distance: pressure comes from player mistakes, not unfair speed.
  * - 4 distinct telegraphed attacks (minimum 0.75s warning, boosted +0.45s with Gluggagægir).
- * - Escalation: Stop 1 = Stalking (Swipe only); Stop 2-3 = Hunting (all 4); Midnight = Frenzy.
- * - Fairness guard: never schedules an attack that conflicts with an immediate road obstacle!
+ * - Staged introduction: Stop 1 = Swipe; Stop 2 = Swipe & Bite; Stop 3 & Midnight = all 4.
+ * - Fairness guard: never schedules an attack whose strike window overlaps any road obstacle!
  */
-export function createInitialCatState(warmHearthLevel: number): CatState {
-  const startLeash = Math.min(0.92, SIM_CONFIG.stopTargetLeash[0] + warmHearthLevel * 0.045);
+export function createInitialCatState(
+  warmHearthLevel: number,
+  diffCfg: DifficultyConfig = DIFFICULTY_CONFIGS.classic
+): CatState {
+  const startLeash = Math.min(0.95, diffCfg.stopTargetLeash[0] + warmHearthLevel * 0.045);
   return {
     leash: startLeash,
     minLeashReached: startLeash,
@@ -25,17 +28,18 @@ export function createInitialCatState(warmHearthLevel: number): CatState {
     doorDelayTimer: 0,
     surgeVisual: 0,
     attack: {
+      seq: 0,
       type: null,
       stage: 'idle',
       timer: 0,
-      telegraphDuration: SIM_CONFIG.stopTelegraphBase[0],
+      telegraphDuration: diffCfg.stopTelegraphBase[0],
       activeDuration: 0.34,
       recoverDuration: 0.55,
       resolved: false,
       earlyReveal: false,
       pounceTargetX: 0
     },
-    attackCooldown: 3.4,
+    attackCooldown: diffCfg.stopAttackCooldownBase[0] * 0.75,
     stridePhase: 0,
     eyeFlare: 0,
     jawOpen: 0,
@@ -54,17 +58,23 @@ export function updateCatAI(
   garments: string[],
   dt: number,
   rng: () => number,
-  events: SimEvent[]
+  events: SimEvent[],
+  diffCfg: DifficultyConfig = DIFFICULTY_CONFIGS.classic,
+  adaptiveHelp = false
 ): { hitByCat: boolean; gustActive: boolean } {
   const stopIdx = Math.max(0, Math.min(3, stopIndex - 1));
   const hasGlugga = boons.includes('gluggagaegir');
   const hasStufur = boons.includes('stufur');
   const hasScarf = garments.includes('scarf');
+  const hasSocks = garments.includes('socks');
 
   let hitByCat = false;
   let gustActive = false;
 
-  cat.targetLeash = SIM_CONFIG.stopTargetLeash[stopIdx];
+  cat.targetLeash = Math.min(
+    0.92,
+    diffCfg.stopTargetLeash[stopIdx] + (adaptiveHelp ? SIM_CONFIG.adaptiveHelpTargetLeashBonus : 0)
+  );
   cat.surgeVisual = Math.max(0, cat.surgeVisual - dt * 1.9);
 
   // Decrement stall timers (Decoy distraction or Hurðaskellir slammed door)
@@ -86,9 +96,10 @@ export function updateCatAI(
     cat.leash = Math.min(0.95, cat.leash + dt * 0.045);
   }
 
-  // Gentle leash drift toward stop target (pressure comes from mistakes, not passive insta-death)
-  const drift = (cat.targetLeash - cat.leash) * SIM_CONFIG.leashDriftRate * dt;
-  cat.leash += drift;
+  // Unidirectional leash drift: Cat creeps toward target when behind target; stumbles stick until player earns relief
+  if (cat.leash > cat.targetLeash) {
+    cat.leash -= (cat.leash - cat.targetLeash) * SIM_CONFIG.leashDriftRate * dt;
+  }
 
   // Quick-knitting slows Sigga, letting the Cat creep slightly closer
   if (player.quickKnitting) {
@@ -99,32 +110,49 @@ export function updateCatAI(
   const strideSpeed = stopIndex === 4 ? 5.6 : 3.6 + (1 - cat.leash) * 1.8;
   cat.stridePhase += dt * strideSpeed;
 
+  const dodgeRelief =
+    diffCfg.cleanDodgeLeashRelief + (adaptiveHelp ? SIM_CONFIG.adaptiveHelpLeashReliefBonus : 0);
+
   // Attack State Machine
   const atk = cat.attack;
   if (atk.stage === 'idle') {
     resetAttackVisuals(cat, dt);
     cat.attackCooldown -= dt;
     if (cat.attackCooldown <= 0 && cat.doorDelayTimer <= 0) {
-      const candidate = pickFairAttack(stopIndex, player, obstacles, rng);
+      const baseTelegraph =
+        diffCfg.stopTelegraphBase[stopIdx] +
+        (adaptiveHelp ? SIM_CONFIG.adaptiveHelpTelegraphBonus : 0);
+      const telegraph = Math.max(
+        SIM_CONFIG.minTelegraphSeconds,
+        baseTelegraph + (hasGlugga ? SIM_CONFIG.gluggagaegirBonusTelegraph : 0)
+      );
+      const candidate =
+        !player.grounded || player.onRoof
+          ? null
+          : pickFairAttack(
+              stopIndex,
+              player,
+              obstacles,
+              telegraph,
+              diffCfg.roadSpeedMult,
+              hasSocks,
+              rng
+            );
       if (candidate) {
-        const baseTelegraph = SIM_CONFIG.stopTelegraphBase[stopIdx];
-        const telegraph = Math.max(
-          SIM_CONFIG.minTelegraphSeconds,
-          baseTelegraph + (hasGlugga ? SIM_CONFIG.gluggagaegirBonusTelegraph : 0)
-        );
+        atk.seq += 1;
         atk.type = candidate;
         atk.stage = 'telegraph';
         atk.timer = telegraph;
         atk.telegraphDuration = telegraph;
         atk.activeDuration = candidate === 'gust' ? 0.95 : 0.34;
-        atk.recoverDuration = stopIndex === 4 ? 0.48 : 0.65;
+        atk.recoverDuration = stopIndex === 4 ? 0.36 : 0.42;
         atk.resolved = false;
         atk.earlyReveal = hasGlugga;
-        atk.pounceTargetX = player.x + player.baseSpeed * (telegraph * 0.45);
+        atk.pounceTargetX = player.x + player.baseSpeed * diffCfg.roadSpeedMult * (telegraph * 0.45);
         events.push({ type: 'cat_telegraph', detail: candidate });
       } else {
-        // Delay slightly to avoid overlapping an obstacle unfairly
-        cat.attackCooldown = 0.45;
+        // Delay briefly to wait for an obstacle-free / grounded window
+        cat.attackCooldown = !player.grounded || player.onRoof ? 0.14 : 0.25;
       }
     }
   } else if (atk.stage === 'telegraph') {
@@ -146,14 +174,19 @@ export function updateCatAI(
     }
 
     if (!atk.resolved) {
-      const outcome = evaluateAttackResolution(atk.type!, player, hasStufur, hasScarf);
-      if (outcome === 'hit') {
+      const outcome = evaluateAttackResolution(atk.type!, player, hasStufur, hasScarf, rng);
+      const hitWindowThreshold = Math.max(0, atk.activeDuration - 0.06);
+      const dodgeReady =
+        atk.type !== 'gust' || hasScarf || atk.timer < atk.activeDuration * 0.72;
+      if (outcome === 'invuln') {
+        atk.resolved = true;
+      } else if (outcome === 'dodged' && dodgeReady) {
+        atk.resolved = true;
+        cat.leash = Math.min(0.95, cat.leash + dodgeRelief);
+        events.push({ type: 'dodge_clean', detail: atk.type ?? undefined });
+      } else if (outcome === 'hit' && atk.timer <= hitWindowThreshold) {
         atk.resolved = true;
         hitByCat = true;
-      } else if (outcome === 'dodged' && atk.timer < atk.activeDuration * 0.45) {
-        atk.resolved = true;
-        cat.leash = Math.min(0.95, cat.leash + SIM_CONFIG.cleanDodgeLeashRelief);
-        events.push({ type: 'dodge_clean', detail: atk.type ?? undefined });
       }
     }
 
@@ -161,7 +194,7 @@ export function updateCatAI(
       // If attack finished without hitting, reward clean avoidance
       if (!atk.resolved) {
         atk.resolved = true;
-        cat.leash = Math.min(0.95, cat.leash + SIM_CONFIG.cleanDodgeLeashRelief);
+        cat.leash = Math.min(0.95, cat.leash + dodgeRelief);
         events.push({ type: 'dodge_clean', detail: atk.type ?? undefined });
       }
       atk.stage = 'recover';
@@ -173,10 +206,8 @@ export function updateCatAI(
     if (atk.timer <= 0) {
       atk.stage = 'idle';
       atk.type = null;
-      // Escalating cadence across stops
-      const baseCd =
-        stopIndex === 1 ? 3.5 : stopIndex === 2 ? 2.85 : stopIndex === 3 ? 2.45 : 1.85;
-      cat.attackCooldown = baseCd + rng() * 0.95;
+      const baseCd = diffCfg.stopAttackCooldownBase[stopIdx];
+      cat.attackCooldown = baseCd + rng() * 0.45;
     }
   }
 
@@ -185,33 +216,59 @@ export function updateCatAI(
 }
 
 /**
- * Fairness rule: checks upcoming obstacles near strike window so the Cat NEVER forces
- * a Slide directly into a Jump fence or a Jump directly into low Barn Eaves.
+ * Staged introduction + wide fairness rule:
+ * - Stop 1: Swipe only
+ * - Stop 2: Swipe + Bite
+ * - Stop 3 & Midnight: Swipe + Bite + Gust + Pounce
+ * - Never starts an attack whose strike window overlaps any damaging road obstacle.
  */
 function pickFairAttack(
   stopIndex: number,
   player: PlayerState,
   obstacles: RoadObstacle[],
+  telegraph: number,
+  roadSpeedMult: number,
+  hasSocks: boolean,
   rng: () => number
 ): CatAttackType | null {
   const pool: CatAttackType[] =
-    stopIndex === 1 ? ['swipe'] : ['swipe', 'bite', 'pounce', 'gust'];
+    stopIndex <= 1
+      ? ['swipe']
+      : stopIndex === 2
+        ? ['swipe', 'bite']
+        : ['swipe', 'bite', 'gust', 'pounce'];
 
-  const strikeLookaheadStart = player.x + 6.5;
-  const strikeLookaheadEnd = player.x + 14.5;
-
-  let hasJumpObstacle = false;
-  let hasSlideObstacle = false;
-  for (const obs of obstacles) {
-    if (obs.x >= strikeLookaheadStart && obs.x <= strikeLookaheadEnd) {
-      if (obs.kind === 'fence' || obs.kind === 'snow_drift') hasJumpObstacle = true;
-      if (obs.kind === 'eaves') hasSlideObstacle = true;
-    }
-  }
+  const effSpeed = Math.max(
+    7.5,
+    player.baseSpeed * roadSpeedMult * (stopIndex === 4 ? 1.12 : 1.0)
+  );
+  const socksOvershoot =
+    hasSocks && player.sliding ? Math.max(0, player.slideTimer) * effSpeed * 0.45 : 0;
 
   const fairPool = pool.filter((atk) => {
-    if (atk === 'swipe' && hasSlideObstacle) return false; // Swipe needs jump; eaves need slide
-    if ((atk === 'bite' || atk === 'gust') && hasJumpObstacle) return false; // Bite/Gust need slide/brace; fence needs jump
+    const activeDur = atk === 'gust' ? 0.95 : 0.34;
+    const strikeX = player.x + effSpeed * telegraph;
+    const endX = player.x + effSpeed * (telegraph + activeDur);
+
+    for (const obs of obstacles) {
+      if (obs.kind !== 'fence' && obs.kind !== 'eaves' && obs.kind !== 'snow_drift') {
+        continue;
+      }
+      const obsHalf = obs.width * 0.5;
+      let obsPrePad = 2.6;
+      let obsPostPad = 3.0;
+      if (obs.kind === 'fence' || (obs.kind === 'snow_drift' && !hasSocks)) {
+        obsPostPad = atk === 'swipe' || atk === 'gust' ? 3.6 : 3.2;
+        obsPrePad = atk === 'swipe' ? 2.8 : 2.6 + socksOvershoot;
+      } else {
+        // Eaves / snow_drift with socks keeps Sigga sliding low
+        obsPostPad = 3.2 + socksOvershoot;
+        obsPrePad = atk === 'swipe' ? 3.4 : 2.6;
+      }
+      if (obs.x + obsHalf + obsPostPad >= strikeX && obs.x - obsHalf - obsPrePad <= endX) {
+        return false;
+      }
+    }
     return true;
   });
 
@@ -223,9 +280,10 @@ function evaluateAttackResolution(
   type: CatAttackType,
   player: PlayerState,
   hasStufur: boolean,
-  hasScarf: boolean
-): 'hit' | 'dodged' | 'pending' {
-  if (player.invulnTimer > 0) return 'dodged';
+  hasScarf: boolean,
+  rng: () => number
+): 'hit' | 'dodged' | 'invuln' | 'pending' {
+  if (player.invulnTimer > 0) return 'invuln';
 
   if (type === 'swipe') {
     // Low sweeping claw — Jump to dodge (Stúfur lowers required jump height!)
@@ -237,7 +295,7 @@ function evaluateAttackResolution(
   if (type === 'bite') {
     // High snapping jaws — Slide to dodge (Stúfur also allows tight graze on late slide/crouch!)
     if (player.sliding || player.bracing) return 'dodged';
-    if (hasStufur && player.slideTimer > -0.1 && player.y < 0.15 && player.stumbleTimer <= 0 && Math.random() < 0.35) {
+    if (hasStufur && player.slideTimer > -0.1 && player.y < 0.15 && player.stumbleTimer <= 0 && rng() < 0.12) {
       return 'dodged';
     }
     return 'hit';

@@ -1,7 +1,9 @@
 import type {
   BoonId,
+  CatAttackType,
   CatState,
   DecoyEntity,
+  Difficulty,
   FarmBeatState,
   GarmentId,
   InputFrame,
@@ -15,17 +17,43 @@ import type {
   WoolPickup,
   YuleLadOfferState
 } from '../types';
-import { ALL_BOON_IDS, BOONS, FARM_STOPS, SIM_CONFIG } from './config';
+import {
+  ALL_BOON_IDS,
+  ATTACK_TUTORIAL_HINTS,
+  BOONS,
+  DIFFICULTY_CONFIGS,
+  FARM_STOPS,
+  SIM_CONFIG
+} from './config';
 import { RoadChunkSpawner } from './chunks';
 import { createInitialCatState, updateCatAI } from './catAI';
 import { createFarmBeatState, updateFarmBeat } from './knitting';
 
 export interface StartRunOptions {
+  difficulty?: Difficulty;
   garments?: GarmentId[];
   forcedBoons?: BoonId[];
+  allowBoons?: boolean;
   seed?: number;
   startStop?: number;
   startPhase?: 'road' | 'farm' | 'yule_lad' | 'midnight';
+}
+
+interface StopCheckpoint {
+  phase: 'road' | 'farm' | 'midnight';
+  stopIndex: number;
+  playerX: number;
+  catLeash: number;
+  wool: number;
+  woolEarnedThisRun: number;
+  woolPickupCounter: number;
+  decoys: number;
+  decoyRechargeTimer: number;
+  hearts: number;
+  garments: GarmentId[];
+  boons: BoonId[];
+  childrenSaved: number;
+  childrenStatus: ('pending' | 'saved' | 'skipped')[];
 }
 
 function createMulberry32(seed: number): () => number {
@@ -51,6 +79,7 @@ export class LastStitchSimulation {
   private woolPickupCounter = 0;
 
   public phase: RunPhase = 'hub';
+  public difficulty: Difficulty = 'classic';
   public stopIndex = 1; // 1, 2, 3, or 4 (Midnight)
   public phaseTimer = 0;
   public phaseDuration = 0;
@@ -61,6 +90,14 @@ export class LastStitchSimulation {
   public woolEarnedThisRun = 0;
   public decoys = 1;
   public decoyRechargeTimer = 0;
+
+  public hearts = SIM_CONFIG.maxHearts;
+  public maxHearts = SIM_CONFIG.maxHearts;
+  public heartsLostThisRun = 0;
+  public retriesRemaining = 2;
+  public retriesUsed = 0;
+  public adaptiveHelpActive = false;
+  public tutorialHint = '';
 
   public garments: GarmentId[] = ['pompom_hat', 'socks'];
   public boons: BoonId[] = [];
@@ -89,12 +126,20 @@ export class LastStitchSimulation {
   };
 
   private eventsQueue: SimEvent[] = [];
+  private seenAttacks = new Set<CatAttackType>();
+  private tutorialAttackActive = false;
+  private lastAttackSeqSeen = 0;
+  private allowBoons = true;
+  private checkpoint: StopCheckpoint | null = null;
+  private consecutiveCatchesOnStop = 0;
+  private lastCaughtStopKey = '';
+  private lastDifficulty: Difficulty = 'classic';
 
   constructor(seed = Date.now()) {
     this.rng = createMulberry32(seed);
     this.spawner = new RoadChunkSpawner(this.rng);
     this.player = this.createInitialPlayer();
-    this.cat = createInitialCatState(0);
+    this.cat = createInitialCatState(0, DIFFICULTY_CONFIGS.classic);
   }
 
   private createInitialPlayer(): PlayerState {
@@ -126,6 +171,24 @@ export class LastStitchSimulation {
     this.spawner = new RoadChunkSpawner(this.rng);
     this.upgrades = { ...save.upgrades };
 
+    const nextDifficulty: Difficulty = options?.difficulty ?? 'classic';
+    const startStop = options?.startStop ?? 1;
+    const startPhaseKey = options?.startPhase ?? (startStop === 4 ? 'midnight' : 'road');
+    const startKey = `${startPhaseKey}:${startStop}`;
+
+    if (nextDifficulty !== this.lastDifficulty || startKey !== this.lastCaughtStopKey) {
+      this.consecutiveCatchesOnStop = 0;
+      this.lastCaughtStopKey = '';
+      this.adaptiveHelpActive = false;
+    } else {
+      this.adaptiveHelpActive =
+        this.consecutiveCatchesOnStop >= 2 && this.lastCaughtStopKey === startKey;
+    }
+    this.lastDifficulty = nextDifficulty;
+    this.difficulty = nextDifficulty;
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+
+    this.allowBoons = options?.allowBoons ?? true;
     this.garments = (options?.garments ?? save.selectedGarments).slice(0, 2);
     this.boons = options?.forcedBoons ? [...options.forcedBoons] : [];
 
@@ -133,6 +196,12 @@ export class LastStitchSimulation {
     this.wool = Math.min(this.maxWool, SIM_CONFIG.baseStartWool + this.upgrades.wool_bag * 3);
     this.woolEarnedThisRun = 0;
     this.woolPickupCounter = 0;
+
+    this.maxHearts = SIM_CONFIG.maxHearts;
+    this.hearts = this.maxHearts;
+    this.heartsLostThisRun = 0;
+    this.retriesRemaining = diffCfg.maxRetries;
+    this.retriesUsed = 0;
 
     // Starting decoys: Pompom Hat grants 1, Warm Hearth rank 2+ grants +1, Bjúgnakrækir grants +1
     this.decoys =
@@ -151,19 +220,23 @@ export class LastStitchSimulation {
     this.pickups = [];
     this.activeDecoys = [];
     this.eventsQueue = [];
+    this.seenAttacks.clear();
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
+    this.lastAttackSeqSeen = 0;
+    this.checkpoint = null;
 
     this.player = this.createInitialPlayer();
     this.player.hitboxScale = this.boons.includes('stufur') ? 0.68 : 1.0;
-    this.cat = createInitialCatState(this.upgrades.warm_hearth);
+    this.cat = createInitialCatState(this.upgrades.warm_hearth, diffCfg);
 
-    const startStop = options?.startStop ?? 1;
     this.stopIndex = startStop;
     if (options?.startPhase === 'farm') {
-      this.enterFarmStop();
+      this.enterFarmStop(false);
     } else if (options?.startPhase === 'yule_lad') {
       this.enterYuleLadOffer();
     } else {
-      this.enterRoadStop(startStop);
+      this.enterRoadStop(startStop, false);
     }
   }
 
@@ -172,6 +245,9 @@ export class LastStitchSimulation {
     this.farm = null;
     this.yuleLad = null;
     this.summary = null;
+    this.checkpoint = null;
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
     this.cat.attack.stage = 'idle';
     this.cat.attack.type = null;
     this.cat.eyeFlare = 0;
@@ -182,7 +258,81 @@ export class LastStitchSimulation {
     this.eventsQueue.push({ type: 'phase_change', detail: 'hub' });
   }
 
-  private enterRoadStop(stop: number): void {
+  public canRetryStop(): boolean {
+    return this.phase === 'caught' && this.checkpoint !== null && this.retriesRemaining > 0;
+  }
+
+  public retryCheckpoint(): boolean {
+    if (!this.canRetryStop() || !this.checkpoint) return false;
+    const cp = this.checkpoint;
+    if (Number.isFinite(this.retriesRemaining)) {
+      this.retriesRemaining = Math.max(0, this.retriesRemaining - 1);
+    }
+    this.retriesUsed += 1;
+
+    this.wool = cp.wool;
+    this.woolEarnedThisRun = cp.woolEarnedThisRun;
+    this.woolPickupCounter = cp.woolPickupCounter;
+    this.decoys = cp.decoys;
+    this.decoyRechargeTimer = cp.decoyRechargeTimer;
+    this.hearts = cp.hearts;
+    this.garments = [...cp.garments];
+    this.boons = [...cp.boons];
+    this.childrenSaved = cp.childrenSaved;
+    this.childrenStatus = [...cp.childrenStatus];
+
+    this.player.x = cp.playerX;
+    this.player.hitboxScale = this.boons.includes('stufur') ? 0.68 : 1.0;
+    this.player.invulnTimer = 0;
+    this.player.stumbleTimer = 0;
+
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+    const stopIdx = Math.max(0, Math.min(3, cp.stopIndex - 1));
+    this.cat.leash = Math.max(cp.catLeash, diffCfg.stopTargetLeash[stopIdx] - 0.08);
+    this.cat.distractedTimer = 0;
+    this.cat.doorDelayTimer = 0;
+    this.cat.surgeVisual = 0;
+    this.summary = null;
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
+
+    if (cp.phase === 'farm') {
+      this.enterFarmStop(true);
+    } else {
+      this.enterRoadStop(cp.stopIndex, true);
+    }
+    return true;
+  }
+
+  private saveStopCheckpoint(phase: 'road' | 'farm' | 'midnight'): void {
+    this.checkpoint = {
+      phase,
+      stopIndex: this.stopIndex,
+      playerX: this.player.x,
+      catLeash: this.cat.leash,
+      wool: this.wool,
+      woolEarnedThisRun: this.woolEarnedThisRun,
+      woolPickupCounter: this.woolPickupCounter,
+      decoys: this.decoys,
+      decoyRechargeTimer: this.decoyRechargeTimer,
+      hearts: this.hearts,
+      garments: [...this.garments],
+      boons: [...this.boons],
+      childrenSaved: this.childrenSaved,
+      childrenStatus: [...this.childrenStatus]
+    };
+  }
+
+  private clearAdaptiveHelp(): void {
+    this.consecutiveCatchesOnStop = 0;
+    this.lastCaughtStopKey = '';
+    this.adaptiveHelpActive = false;
+  }
+
+  private enterRoadStop(stop: number, isRetry = false): void {
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+    const stopIdx = Math.max(0, Math.min(3, stop - 1));
+
     this.stopIndex = stop;
     this.phase = stop === 4 ? 'midnight' : 'road';
     this.phaseTimer = 0;
@@ -196,33 +346,42 @@ export class LastStitchSimulation {
     this.activeDecoys = [];
     this.farm = null;
     this.yuleLad = null;
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
 
     this.player.y = 0;
     this.player.vy = 0;
     this.player.grounded = true;
     this.player.onRoof = false;
     this.player.sliding = false;
+    this.player.slideTimer = 0;
     this.player.bracing = false;
     this.player.gliding = false;
     this.player.quickKnitting = false;
     this.player.quickKnitProgress = 0;
+    this.player.invulnTimer = 0;
+    this.player.stumbleTimer = 0;
     this.player.hitboxScale = this.boons.includes('stufur') ? 0.68 : 1.0;
 
-    // Slight leash relief entering a new leg, while preserving Stop 3 / Midnight tension
-    this.cat.leash = Math.max(this.cat.leash, stop === 4 ? 0.44 : 0.54);
+    // Gentle leash floor entering a new leg
+    this.cat.leash = Math.max(this.cat.leash, diffCfg.stopTargetLeash[stopIdx] - 0.08);
+    this.cat.distractedTimer = 0;
+    this.cat.doorDelayTimer = 0;
+    this.cat.surgeVisual = 0;
     this.cat.attack.stage = 'idle';
     this.cat.attack.type = null;
-    this.cat.attackCooldown = stop === 4 ? 1.55 : 2.55;
-
-    // Bjúgnakrækir replenishes a sausage decoy entering each leg
-    if (this.boons.includes('bjugnakraekir') && this.decoys < 3) {
-      this.decoys += 1;
-    }
+    this.cat.attackCooldown = stop === 4 ? 2.4 : 3.2;
 
     this.spawner.reset(this.player.x);
     this.spawner.fillAhead(this.player.x, stop, this.obstacles, this.pickups);
 
-    if (stop === 4) {
+    if (!isRetry) {
+      this.saveStopCheckpoint(this.phase);
+    }
+
+    if (isRetry && this.adaptiveHelpActive) {
+      this.showBanner('The Cat seems tired.', 2.4);
+    } else if (stop === 4) {
       this.showBanner('MIDNIGHT — RACE TO THE CHURCH!', 3.2);
     } else {
       this.showBanner(
@@ -233,13 +392,30 @@ export class LastStitchSimulation {
     this.eventsQueue.push({ type: 'phase_change', detail: this.phase });
   }
 
-  private enterFarmStop(): void {
+  private enterFarmStop(isRetry = false): void {
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+    if (!isRetry) {
+      this.clearAdaptiveHelp();
+      const prevHearts = this.hearts;
+      if (diffCfg.farmHeartRefill === 'full') {
+        this.hearts = this.maxHearts;
+      } else {
+        this.hearts = Math.min(this.maxHearts, this.hearts + 1);
+      }
+      if (this.hearts > prevHearts) {
+        this.eventsQueue.push({ type: 'heart_refill', value: this.hearts });
+      }
+      this.saveStopCheckpoint('farm');
+    }
+
     this.phase = 'farm';
     this.phaseTimer = 0;
     this.phaseDuration = 30;
     this.obstacles = [];
     this.pickups = [];
     this.activeDecoys = [];
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
     this.player.y = 0;
     this.player.vy = 0;
     this.player.grounded = true;
@@ -256,12 +432,18 @@ export class LastStitchSimulation {
     this.farm = createFarmBeatState(
       this.stopIndex,
       this.upgrades.knit_rhythm,
-      this.cat.leash
+      this.cat.leash,
+      diffCfg,
+      this.adaptiveHelpActive
     );
-    this.showBanner(
-      `${this.farm.farmName} — ${this.farm.childName} has nothing new to wear!`,
-      2.8
-    );
+    if (isRetry && this.adaptiveHelpActive) {
+      this.showBanner('The Cat seems tired.', 2.4);
+    } else {
+      this.showBanner(
+        `${this.farm.farmName} — ${this.farm.childName} has nothing new to wear!`,
+        2.8
+      );
+    }
     this.eventsQueue.push({ type: 'phase_change', detail: 'farm' });
   }
 
@@ -269,6 +451,8 @@ export class LastStitchSimulation {
     this.cat.attack.stage = 'idle';
     this.cat.attack.type = null;
     this.cat.eyeFlare = 0;
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
     // Pick 2 distinct boons not yet held (or random 2 if all owned)
     const unowned = ALL_BOON_IDS.filter((b) => !this.boons.includes(b));
     const pool = unowned.length >= 2 ? [...unowned] : [...ALL_BOON_IDS];
@@ -303,6 +487,14 @@ export class LastStitchSimulation {
     return copy;
   }
 
+  public isSlowMoActive(): boolean {
+    return (
+      (this.phase === 'road' || this.phase === 'midnight') &&
+      this.tutorialAttackActive &&
+      this.cat.attack.stage === 'telegraph'
+    );
+  }
+
   public step(input: InputFrame, dt: number): void {
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     this.bannerTimer = Math.max(0, this.bannerTimer - clampedDt);
@@ -311,11 +503,12 @@ export class LastStitchSimulation {
       return;
     }
 
-    this.totalRunTime += clampedDt;
-    this.phaseTimer += clampedDt;
+    const simDt = this.isSlowMoActive() ? clampedDt * 0.5 : clampedDt;
+    this.totalRunTime += simDt;
+    this.phaseTimer += simDt;
 
     if (this.phase === 'road' || this.phase === 'midnight') {
-      this.stepRoadOrMidnight(input, clampedDt);
+      this.stepRoadOrMidnight(input, simDt);
     } else if (this.phase === 'farm') {
       this.stepFarm(input, clampedDt);
     } else if (this.phase === 'yule_lad') {
@@ -325,6 +518,7 @@ export class LastStitchSimulation {
 
   private stepRoadOrMidnight(input: InputFrame, dt: number): void {
     const p = this.player;
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
     const hasSocks = this.garments.includes('socks');
     const hasPompomHat = this.garments.includes('pompom_hat');
     const hasMittens = this.garments.includes('mittens');
@@ -433,7 +627,7 @@ export class LastStitchSimulation {
     }
 
     // Horizontal speed calculation
-    let speedMult = 1.0;
+    let speedMult = diffCfg.roadSpeedMult;
     if (this.phase === 'midnight') speedMult *= 1.12;
     if (p.sliding && hasSocks) speedMult *= SIM_CONFIG.socksSlideMultiplier;
     if (p.quickKnitting) speedMult *= SIM_CONFIG.quickKnitSlowFactor;
@@ -450,8 +644,27 @@ export class LastStitchSimulation {
       this.garments,
       dt,
       this.rng,
-      this.eventsQueue
+      this.eventsQueue,
+      diffCfg,
+      this.adaptiveHelpActive
     );
+
+    // First-time per-attack slow-mo tutorial tracking
+    const atk = this.cat.attack;
+    if (atk.stage === 'telegraph' && atk.type && atk.seq !== this.lastAttackSeqSeen) {
+      this.lastAttackSeqSeen = atk.seq;
+      if (!this.seenAttacks.has(atk.type)) {
+        this.seenAttacks.add(atk.type);
+        this.tutorialAttackActive = true;
+        this.tutorialHint =
+          atk.type === 'gust' && hasScarf
+            ? 'Freezing gale — your Long Scarf lets you glide!'
+            : ATTACK_TUTORIAL_HINTS[atk.type];
+      }
+    } else if (this.tutorialAttackActive && atk.stage !== 'telegraph') {
+      this.tutorialAttackActive = false;
+      this.tutorialHint = '';
+    }
 
     if (catResult.gustActive && hasScarf) {
       p.gliding = true;
@@ -463,8 +676,8 @@ export class LastStitchSimulation {
     if (catResult.hitByCat) {
       this.applyCatStrikePenalty(
         this.cat.attack.type === 'gust'
-          ? SIM_CONFIG.gustUnbracedLeashHit
-          : SIM_CONFIG.catAttackLeashHit
+          ? diffCfg.gustUnbracedLeashHit
+          : diffCfg.catAttackLeashHit
       );
     }
 
@@ -530,8 +743,8 @@ export class LastStitchSimulation {
     // Collect Wool Skeins
     this.resolvePickups();
 
-    // Check Caught state
-    if (this.cat.leash <= 0.01) {
+    // Check Caught state (0 hearts OR leash depleted)
+    if (this.hearts <= 0 || this.cat.leash <= 0.01) {
       this.triggerCaught();
       return;
     }
@@ -539,8 +752,9 @@ export class LastStitchSimulation {
     // Check Leg Completion!
     if (this.phaseTimer >= this.phaseDuration) {
       if (this.phase === 'road') {
-        this.enterFarmStop();
+        this.enterFarmStop(false);
       } else {
+        this.clearAdaptiveHelp();
         this.triggerVictory();
       }
     }
@@ -570,6 +784,8 @@ export class LastStitchSimulation {
     hasHurda: boolean
   ): void {
     const p = this.player;
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+    const hitScale = this.adaptiveHelpActive ? SIM_CONFIG.adaptiveHelpHitScale : 1;
     const pHalfW = 0.44 * p.hitboxScale;
     const pHeight = (p.sliding || p.bracing ? 0.82 : 1.55) * p.hitboxScale;
 
@@ -623,7 +839,10 @@ export class LastStitchSimulation {
         if (p.y < 0.42 && !(p.sliding && hasSocks)) {
           obs.triggered = true;
           p.stumbleTimer = 0.45;
-          this.cat.leash = Math.max(0.02, this.cat.leash - SIM_CONFIG.obstacleLeashHit * 0.65);
+          this.cat.leash = Math.max(
+            0.02,
+            this.cat.leash - diffCfg.obstacleLeashHit * hitScale * 0.65
+          );
           this.cat.surgeVisual = 0.7;
           this.eventsQueue.push({ type: 'hit_obstacle', detail: 'snow_drift' });
         }
@@ -654,9 +873,11 @@ export class LastStitchSimulation {
 
   private applyObstaclePenalty(): void {
     if (this.player.invulnTimer > 0) return;
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+    const hitScale = this.adaptiveHelpActive ? SIM_CONFIG.adaptiveHelpHitScale : 1;
     this.player.invulnTimer = 0.9;
     this.player.stumbleTimer = 0.55;
-    this.cat.leash = Math.max(0, this.cat.leash - SIM_CONFIG.obstacleLeashHit);
+    this.cat.leash = Math.max(0, this.cat.leash - diffCfg.obstacleLeashHit * hitScale);
     this.cat.surgeVisual = 1.0;
     this.eventsQueue.push({ type: 'hit_obstacle' });
   }
@@ -664,27 +885,36 @@ export class LastStitchSimulation {
   private applyCatStrikePenalty(amount: number): void {
     if (this.player.invulnTimer > 0) return;
 
-    // Sweater garment safety net: survives one direct Cat strike/bite!
+    // Sweater garment acts as a 4th heart that shreds on direct Cat strike!
     const sweaterIdx = this.garments.indexOf('sweater');
     if (sweaterIdx >= 0) {
       this.garments.splice(sweaterIdx, 1);
+      this.heartsLostThisRun += 1;
       this.player.invulnTimer = 1.35;
-      this.cat.leash = Math.min(0.85, Math.max(0.32, this.cat.leash + 0.12));
+      this.cat.leash = Math.min(0.85, Math.max(0.32, this.cat.leash + 0.06));
       this.cat.surgeVisual = 1.0;
-      this.showBanner('Lopapeysa Sweater absorbed the strike!', 2.2);
+      this.showBanner('Lopapeysa Sweater shredded — absorbed the strike!', 2.2);
       this.eventsQueue.push({ type: 'sweater_saved' });
       return;
     }
 
+    const hitScale = this.adaptiveHelpActive ? SIM_CONFIG.adaptiveHelpHitScale : 1;
+    this.hearts = Math.max(0, this.hearts - 1);
+    this.heartsLostThisRun += 1;
     this.player.invulnTimer = 1.1;
     this.player.stumbleTimer = 0.6;
-    this.cat.leash = Math.max(0, this.cat.leash - amount);
+    this.cat.leash = Math.max(0, this.cat.leash - amount * hitScale);
     this.cat.surgeVisual = 1.0;
-    this.eventsQueue.push({ type: 'hit_cat', detail: this.cat.attack.type ?? undefined });
+    this.eventsQueue.push({
+      type: 'hit_cat',
+      detail: this.cat.attack.type ?? undefined,
+      value: this.hearts
+    });
   }
 
   private stepFarm(input: InputFrame, dt: number): void {
     if (!this.farm) return;
+    const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
 
     const res = updateFarmBeat(
       this.farm,
@@ -695,7 +925,9 @@ export class LastStitchSimulation {
       this.boons,
       this.upgrades.knit_rhythm,
       dt,
-      this.eventsQueue
+      this.eventsQueue,
+      diffCfg,
+      this.adaptiveHelpActive
     );
 
     if (res.woolSpent > 0) {
@@ -714,10 +946,11 @@ export class LastStitchSimulation {
     }
 
     if (res.caughtAtFarm) {
-      // Sweater safety net can even save Sigga from the final farm paw-print!
+      // Sweater safety net can save Sigga from the final farm paw-print!
       const sweaterIdx = this.garments.indexOf('sweater');
       if (sweaterIdx >= 0) {
         this.garments.splice(sweaterIdx, 1);
+        this.heartsLostThisRun += 1;
         this.farm.pawPrints = Math.max(0, this.farm.maxPawPrints - 4);
         this.farm.catStallTimer = 3.0;
         this.showBanner('Sweater tangled the Cat’s claw! Finish fast!', 2.2);
@@ -740,7 +973,13 @@ export class LastStitchSimulation {
       } else {
         this.childrenStatus[idx] = 'skipped';
       }
-      this.enterYuleLadOffer();
+      this.clearAdaptiveHelp();
+      if (this.allowBoons) {
+        this.enterYuleLadOffer();
+      } else {
+        this.farm = null;
+        this.enterRoadStop(this.stopIndex + 1, false);
+      }
     }
   }
 
@@ -760,20 +999,34 @@ export class LastStitchSimulation {
       this.yuleLad = null;
 
       // Advance to next Stop or Midnight Church Charge!
-      this.enterRoadStop(this.stopIndex + 1);
+      this.enterRoadStop(this.stopIndex + 1, false);
     }
   }
 
   private triggerCaught(): void {
+    const stopKey = `${this.checkpoint?.phase ?? this.phase}:${this.stopIndex}`;
+    if (stopKey === this.lastCaughtStopKey) {
+      this.consecutiveCatchesOnStop += 1;
+    } else {
+      this.lastCaughtStopKey = stopKey;
+      this.consecutiveCatchesOnStop = 1;
+    }
+    this.adaptiveHelpActive = this.consecutiveCatchesOnStop >= 2;
+
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
     this.phase = 'caught';
     this.summary = {
       won: false,
+      difficulty: this.difficulty,
       childrenSaved: this.childrenSaved,
       totalChildren: 3,
       woolEarned: Math.max(2, this.woolEarnedThisRun),
       boonsCollected: [...this.boons],
       remainingGarments: [...this.garments],
       minLeash: this.cat.minLeashReached,
+      heartsLost: this.heartsLostThisRun,
+      retriesUsed: this.retriesUsed,
       durationSeconds: this.totalRunTime,
       stopReached: this.stopIndex
     };
@@ -781,18 +1034,23 @@ export class LastStitchSimulation {
   }
 
   private triggerVictory(): void {
+    this.tutorialAttackActive = false;
+    this.tutorialHint = '';
     this.phase = 'victory';
     // Bonus wool for surviving the night + saving all 3 children!
     const allSavedBonus = this.childrenSaved === 3 ? 10 : this.childrenSaved * 3;
     const totalWool = this.woolEarnedThisRun + 6 + allSavedBonus;
     this.summary = {
       won: true,
+      difficulty: this.difficulty,
       childrenSaved: this.childrenSaved,
       totalChildren: 3,
       woolEarned: totalWool,
       boonsCollected: [...this.boons],
       remainingGarments: [...this.garments],
       minLeash: this.cat.minLeashReached,
+      heartsLost: this.heartsLostThisRun,
+      retriesUsed: this.retriesUsed,
       durationSeconds: this.totalRunTime,
       stopReached: 4
     };
@@ -802,6 +1060,7 @@ export class LastStitchSimulation {
   public getSnapshot(): SimulationSnapshot {
     return {
       phase: this.phase,
+      difficulty: this.difficulty,
       stopIndex: this.stopIndex,
       phaseTimer: this.phaseTimer,
       phaseDuration: this.phaseDuration,
@@ -811,6 +1070,14 @@ export class LastStitchSimulation {
       woolEarnedThisRun: this.woolEarnedThisRun,
       decoys: this.decoys,
       decoyRechargeTimer: this.decoyRechargeTimer,
+      hearts: this.hearts,
+      maxHearts: this.maxHearts,
+      retriesRemaining: this.retriesRemaining,
+      retriesUsed: this.retriesUsed,
+      canRetryStop: this.canRetryStop(),
+      adaptiveHelpActive: this.adaptiveHelpActive,
+      slowMoActive: this.isSlowMoActive(),
+      tutorialHint: this.tutorialHint,
       garments: [...this.garments],
       boons: [...this.boons],
       childrenSaved: this.childrenSaved,

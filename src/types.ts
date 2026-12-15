@@ -7,6 +7,8 @@ export type RunPhase =
   | 'caught'
   | 'victory';
 
+export type Difficulty = 'cozy' | 'classic' | 'hard';
+
 export type GarmentId = 'socks' | 'pompom_hat' | 'mittens' | 'scarf' | 'sweater';
 
 export type BoonId =
@@ -118,6 +120,7 @@ export interface DecoyEntity {
 }
 
 export interface CatAttackState {
+  seq: number;
   type: CatAttackType | null;
   stage: AttackStage;
   timer: number;
@@ -175,6 +178,7 @@ export interface SimEvent {
     | 'hit_obstacle'
     | 'hit_cat'
     | 'sweater_saved'
+    | 'heart_refill'
     | 'dodge_clean'
     | 'gust_glide'
     | 'paw_step'
@@ -232,18 +236,22 @@ export interface CatState {
 
 export interface RunSummary {
   won: boolean;
+  difficulty: Difficulty;
   childrenSaved: number;
   totalChildren: number;
   woolEarned: number;
   boonsCollected: BoonId[];
   remainingGarments: GarmentId[];
   minLeash: number;
+  heartsLost: number;
+  retriesUsed: number;
   durationSeconds: number;
   stopReached: number;
 }
 
 export interface SimulationSnapshot {
   phase: RunPhase;
+  difficulty: Difficulty;
   stopIndex: number; // 1, 2, 3, or 4 (Midnight)
   phaseTimer: number;
   phaseDuration: number;
@@ -253,6 +261,14 @@ export interface SimulationSnapshot {
   woolEarnedThisRun: number;
   decoys: number;
   decoyRechargeTimer: number;
+  hearts: number;
+  maxHearts: number;
+  retriesRemaining: number;
+  retriesUsed: number;
+  canRetryStop: boolean;
+  adaptiveHelpActive: boolean;
+  slowMoActive: boolean;
+  tutorialHint: string;
   garments: GarmentId[];
   boons: BoonId[];
   childrenSaved: number;

@@ -1,6 +1,7 @@
 import type { SoundEngine } from '../audio/soundEngine';
 import { fullscreenSupported, isFullscreen, toggleFullscreen } from '../mobile';
 import { settings, updateSettings, type Quality } from '../settings';
+import type { Difficulty } from '../types';
 
 const AUDIO_KEY = 'last_stitch_audio_v1';
 
@@ -27,6 +28,14 @@ export function createSettingsPanel(sound: SoundEngine) {
   el.innerHTML = `
     <div class="overlay-card" data-scroll>
       <h3>Settings</h3>
+      <h4>Gameplay</h4>
+      <label class="row">Difficulty
+        <select data-difficulty>
+          <option value="cozy">Cozy (forgiving)</option>
+          <option value="classic">Classic (default)</option>
+          <option value="hard">Hard (no retries)</option>
+        </select>
+      </label>
       <h4>Sound</h4>
       ${slider('master', 'Master')}${slider('music', 'Music')}${slider('sfx', 'Effects')}
       <h4>Comfort</h4>
@@ -57,6 +66,7 @@ export function createSettingsPanel(sound: SoundEngine) {
     el.querySelectorAll<HTMLInputElement>('input[data-set]').forEach((i) => {
       i.checked = Boolean(settings[i.dataset.set as 'vibration']);
     });
+    el.querySelector<HTMLSelectElement>('[data-difficulty]')!.value = settings.difficulty;
     el.querySelector<HTMLSelectElement>('[data-quality]')!.value = settings.quality;
     el.querySelector('.status')!.textContent = `Audio: ${sound.status()}${isFullscreen() ? ' · fullscreen' : ''}`;
   };
@@ -74,6 +84,7 @@ export function createSettingsPanel(sound: SoundEngine) {
   el.addEventListener('change', (e) => {
     const t = e.target as HTMLSelectElement;
     if (t.matches('[data-quality]')) updateSettings({ quality: t.value as Quality });
+    else if (t.matches('[data-difficulty]')) updateSettings({ difficulty: t.value as Difficulty });
   });
   el.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;

@@ -1,3 +1,5 @@
+import type { Difficulty } from './types';
+
 export type Quality = 'auto' | 'high' | 'medium' | 'low';
 
 export interface Settings {
@@ -6,10 +8,18 @@ export interface Settings {
   bigTouch: boolean;
   leftHanded: boolean;
   quality: Quality;
+  difficulty: Difficulty;
 }
 
 const KEY = 'last_stitch_settings_v1';
-const DEFAULTS: Settings = { vibration: true, reduceMotion: false, bigTouch: false, leftHanded: false, quality: 'auto' };
+const DEFAULTS: Settings = {
+  vibration: true,
+  reduceMotion: false,
+  bigTouch: false,
+  leftHanded: false,
+  quality: 'auto',
+  difficulty: 'classic'
+};
 
 export const settings: Settings = { ...DEFAULTS };
 const listeners = new Set<() => void>();
@@ -18,6 +28,9 @@ try {
   Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? '{}'));
 } catch {
   /* corrupt value: keep defaults */
+}
+if (settings.difficulty !== 'cozy' && settings.difficulty !== 'classic' && settings.difficulty !== 'hard') {
+  settings.difficulty = 'classic';
 }
 
 /** Mirrors the toggles onto <html> classes that the stylesheet reads. */
