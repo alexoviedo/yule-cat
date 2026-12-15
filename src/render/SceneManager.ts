@@ -1440,8 +1440,10 @@ export class SceneManager {
         this.midMistMesh.position.x = camX;
 
         this.assets.valleySky.offset.x = camX * 0.0022 - time * 0.0025;
-        this.assets.valleyMountains.offset.x = camX * 0.0052;
-        this.assets.valleyMidground.offset.x = camX * 0.0125;
+        this.applyStopTheme(snapshot.phase === 'midnight' ? 0 : snapshot.stopIndex);
+        const themeTex = this.themeTextures();
+        themeTex.mountains.offset.x = camX * 0.0052;
+        themeTex.midground.offset.x = camX * 0.0125;
         this.assets.snowGround.offset.x = camX * (16 / 180);
       }
 
@@ -1490,6 +1492,8 @@ export class SceneManager {
         this.spawnSnowBurstWorld(ev.worldX - 3.0, 4.6 + Math.random() * 1.6, -4.5, 4, 1.4, 0.5);
       }
     }
+
+    this.syncSetPieceVisuals(snapshot, dt, time);
 
     // === Painted atmosphere: shadows, light pools, weather, silhouettes, eye light ===
     this.atmo.motionScale = this.motionScale;
@@ -1839,6 +1843,18 @@ export class SceneManager {
       // Sausage-Swiper: playful dangling pendulum sway
       rotZ = Math.sin(time * 3.4) * 0.09;
       dy = Math.sin(time * 6.8) * 0.06;
+    } else if (lad === 'stekkjarstaur') {
+      // Sheep-Cote Clod: stiff-legged double hop, one leg after the other
+      const hop = Math.abs(Math.sin(time * 3.6));
+      const hop2 = Math.abs(Math.sin(time * 7.2)) * 0.4;
+      dy = hop * 0.42 + hop2 * 0.12;
+      rotZ = Math.sin(time * 3.6) * 0.07;
+    } else if (lad === 'thvorusleikir') {
+      // Spoon-Licker: a slow, dreamy sway as he licks the wooden spoon
+      rotZ = Math.sin(time * 1.7) * 0.11;
+      dx = Math.sin(time * 1.7) * 0.12;
+      dy = Math.abs(Math.sin(time * 3.4)) * 0.05;
+      scY = 1 + Math.sin(time * 3.4) * 0.025;
     } else {
       // Stúfur (Stubby): eager short-legged hopping bounce!
       const hop = Math.abs(Math.sin(time * 6.4));
@@ -1890,6 +1906,174 @@ export class SceneManager {
     } else {
       this.lastGluggaRuneTimer = Math.max(0, this.lastGluggaRuneTimer - 0.016);
       mat.opacity = this.lastGluggaRuneTimer * 2.2;
+    }
+  }
+
+  private orbitSausage: THREE.Mesh | null = null;
+  private sledMesh: THREE.Mesh | null = null;
+  private slickMeshes: THREE.Mesh[] = [];
+  private roofLift = 0;
+  private hideEyeGlow: THREE.Mesh | null = null;
+
+  /** Orbiting sausage guard, slippery wool trails, sled, rooftop Cat and the barn-hide eye glow. */
+  private syncSetPieceVisuals(snapshot: SimulationSnapshot, dt: number, time: number): void {
+    const road = snapshot.phase === 'road';
+    const p = snapshot.player;
+    const sx = -p.x;
+
+    // Bjúgnakrækir: a sausage circles Sigga until it snatches a swipe
+    const showOrbit = road && snapshot.boons.includes('bjugnakraekir') && snapshot.orbitReady;
+    if (showOrbit && !this.orbitSausage) {
+      this.orbitSausage = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.62, 0.62),
+        new THREE.MeshBasicMaterial({
+          map: this.assets.sausageDecoy,
+          transparent: true,
+          depthWrite: false
+        })
+      );
+      this.scene.add(this.orbitSausage);
+    }
+    if (this.orbitSausage) {
+      this.orbitSausage.visible = showOrbit;
+      if (showOrbit) {
+        const a = time * 3.1;
+        this.orbitSausage.position.set(sx + Math.cos(a) * 0.95, p.y + 1.05 + Math.sin(a) * 0.38, Math.sin(a) * 0.3);
+        this.orbitSausage.rotation.z = a;
+        this.orbitSausage.renderOrder = zToRenderOrder(Math.sin(a) * 0.3, 11);
+      }
+    }
+
+    // Þvörusleikir: pale slippery wool strips left where Sigga slid
+    const trails = road ? snapshot.slickTrails : [];
+    while (this.slickMeshes.length < trails.length) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 0.9),
+        new THREE.MeshBasicMaterial({
+          color: 0xdbe9ff,
+          transparent: true,
+          opacity: 0.5,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      m.rotation.x = -Math.PI / 2;
+      this.scene.add(m);
+      this.slickMeshes.push(m);
+    }
+    this.slickMeshes.forEach((m, i) => {
+      const t = trails[i];
+      m.visible = !!t;
+      if (!t) return;
+      const len = Math.max(0.2, t.x1 - t.x0);
+      m.scale.set(len, 1, 1);
+      m.position.set(-(t.x0 + t.x1) * 0.5, 0.04, 0.15);
+      m.renderOrder = zToRenderOrder(0.15, -5);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.18 + 0.32 * Math.min(1, t.t / 1.5);
+    });
+
+    // Sled ride: Sigga rides a little wooden sled
+    const sledding = road && p.sledding;
+    if (sledding && !this.sledMesh) {
+      this.sledMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.1, 0.86),
+        new THREE.MeshBasicMaterial({ map: this.assets.propSledRide, transparent: true, depthWrite: false })
+      );
+      this.scene.add(this.sledMesh);
+    }
+    if (this.sledMesh) {
+      this.sledMesh.visible = sledding;
+      if (sledding) {
+        this.sledMesh.position.set(sx, p.y + 0.38, 0.01);
+        this.sledMesh.renderOrder = zToRenderOrder(0, 9);
+        this.sledMesh.rotation.z = Math.sin(time * 9) * 0.015;
+      }
+    }
+
+    // Rooftop run: the Cat leaps up onto the roofs and runs alongside
+    const lift = road && snapshot.cat.roofMode ? 3.1 : 0;
+    this.roofLift += (lift - this.roofLift) * Math.min(1, dt * 3.5);
+    if (this.roofLift > 0.01) {
+      this.catRig.root.position.y += this.roofLift;
+      this.catRig.root.position.z -= this.roofLift * 0.03;
+    }
+
+    // Barn hide: a sweeping amber glow shows where the Cat's eye is looking
+    const hiding = snapshot.setPiece && snapshot.setPiece.kind === 'barn_hide' && snapshot.setPiece.active;
+    if (hiding && !this.hideEyeGlow) {
+      this.hideEyeGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(9, 5),
+        new THREE.MeshBasicMaterial({
+          color: 0xffb54a,
+          transparent: true,
+          opacity: 0.0,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      this.scene.add(this.hideEyeGlow);
+    }
+    if (this.hideEyeGlow) {
+      this.hideEyeGlow.visible = !!hiding;
+      if (hiding && snapshot.setPiece) {
+        const sp = snapshot.setPiece;
+        this.hideEyeGlow.position.set(sx + sp.eyeSweep * 5.5, 2.6, 0.4);
+        this.hideEyeGlow.renderOrder = zToRenderOrder(0.4, 14);
+        (this.hideEyeGlow.material as THREE.MeshBasicMaterial).opacity = sp.exposed ? 0.3 : 0.14;
+      }
+    }
+  }
+
+  private themeId = -1;
+
+  private themeTextures(): { mountains: THREE.Texture; midground: THREE.Texture } {
+    const a = this.assets;
+    if (this.themeId === 2) return { mountains: a.birchMountains, midground: a.birchMidground };
+    if (this.themeId === 3) return { mountains: a.fellMountains, midground: a.fellMidground };
+    return { mountains: a.valleyMountains, midground: a.valleyMidground };
+  }
+
+  /** Stop 1 village, stop 2 birch forest, stop 3 open fell; midnight returns to the village. */
+  private applyStopTheme(stop: number): void {
+    const id = stop === 2 ? 2 : stop === 3 ? 3 : 1;
+    if (id === this.themeId) return;
+    this.themeId = id;
+    const t = this.themeTextures();
+    t.mountains.repeat.set(2.4, 1);
+    t.midground.repeat.set(3.2, 1);
+    (this.mountainMesh.material as THREE.MeshBasicMaterial).map = t.mountains;
+    (this.midHillMesh.material as THREE.MeshBasicMaterial).map = t.midground;
+    // Palette accent per theme: village dusk-blue, birch moss-teal, fell bright blizzard white
+    const tint = id === 2 ? [0xb9e0d4, 0xc4e8d8] : id === 3 ? [0xe6f0fa, 0xf4f8fc] : [0xd0e4f2, 0xdcedf7];
+    (this.mountainMesh.material as THREE.MeshBasicMaterial).color.setHex(tint[0]);
+    (this.midHillMesh.material as THREE.MeshBasicMaterial).color.setHex(tint[1]);
+    (this.mountainMesh.material as THREE.MeshBasicMaterial).needsUpdate = true;
+    (this.midHillMesh.material as THREE.MeshBasicMaterial).needsUpdate = true;
+  }
+
+  /** Art, world size and ground offset for the Batch 2 obstacle kinds (null for the original ones). */
+  private extraObstacleArt(
+    kind: string,
+    width: number
+  ): { tex: THREE.Texture; w: number; h: number; y: number } | null {
+    const a = this.assets;
+    switch (kind) {
+      case 'frozen_stream':
+        return { tex: a.propFrozenStream, w: 4.4, h: 1.18, y: 0.18 };
+      case 'snowball':
+        return { tex: a.propSnowball, w: 1.3, h: 1.28, y: 0.62 };
+      case 'sheep':
+        return { tex: a.propSheep, w: 1.55, h: 1.26, y: 0.62 };
+      case 'log_sled':
+        return { tex: a.propLogSled, w: 2.7, h: 0.91, y: 0.42 };
+      case 'pine_branch':
+        return { tex: a.propPineBranch, w: 3.7, h: 2.04, y: 2.05 };
+      case 'plank_bridge': {
+        const w = Math.min(10, Math.max(5, width * 0.7));
+        return { tex: a.propPlankBridge, w, h: (w * 219) / 640 * 1.4, y: 0.5 };
+      }
+      default:
+        return null;
     }
   }
 
@@ -1978,8 +2162,10 @@ export class SceneManager {
 
             obj = grp;
           } else {
-            const tex =
-              visualKind === 'fence'
+            const extra = this.extraObstacleArt(visualKind, obs.width);
+            const tex = extra
+              ? extra.tex
+              : visualKind === 'fence'
                 ? this.assets.propFence
                 : visualKind === 'eaves'
                   ? this.assets.propEaves
@@ -1992,8 +2178,9 @@ export class SceneManager {
                       : this.assets.snowDrift;
 
             // Exact aspect-ratio-preserving world dimensions matched to the zero-bottom-trimmed Icelandic props
-            const w =
-              visualKind === 'barn_door'
+            const w = extra
+              ? extra.w
+              : visualKind === 'barn_door'
                 ? 4.25
                 : visualKind === 'eaves'
                   ? 4.05
@@ -2002,8 +2189,9 @@ export class SceneManager {
                     : visualKind === 'fence'
                       ? 2.45
                       : 2.85;
-            const h =
-              visualKind === 'barn_door'
+            const h = extra
+              ? extra.h
+              : visualKind === 'barn_door'
                 ? 3.48
                 : visualKind === 'eaves'
                   ? 2.65
@@ -2031,7 +2219,10 @@ export class SceneManager {
         }
 
         // Seat every prop solidly into the y = 0 snow plane
-        const yOffset = isSegmentedSide
+        const extraArt = this.extraObstacleArt(visualKind, obs.width);
+        const yOffset = extraArt
+          ? extraArt.y
+          : isSegmentedSide
           ? visualKind === 'eaves'
             ? 1.24
             : 1.62
@@ -2086,6 +2277,17 @@ export class SceneManager {
 
         // Keep all buildings, walls, and archways 100% rigid (zero wiggle or edge-on turning)
         obj.rotation.set(0, 0, 0);
+        if (obs.kind === 'snowball') {
+          // The snowball rolls toward Sigga
+          obj.rotation.z = -(obs.x * 1.6) + time * 0.5;
+        } else if (obs.kind === 'sheep' && !obs.cleared) {
+          obj.position.y += Math.abs(Math.sin(time * 6 + obs.id)) * 0.06;
+        } else if (obs.kind === 'plank_bridge' && snapshot.setPiece?.kind === 'plank_bridge') {
+          // Planks sag and drop away once the bridge starts to collapse behind Sigga
+          const behind = snapshot.player.x - (obs.x + obs.width * 0.5);
+          if (behind > -2) obj.position.y -= Math.min(2.4, Math.max(0, (behind + 2) * 0.35));
+          if (behind > -2) obj.rotation.z = Math.min(0.5, (behind + 2) * 0.06) * (obs.id % 2 ? 1 : -1);
+        }
         if (obs.kind === 'barn_door' && obj.userData.gateLeaf) {
           const gateLeaf = obj.userData.gateLeaf as THREE.Mesh;
           const hurdaSlam = obs.slammed && snapshot.boons.includes('hurdaskellir');

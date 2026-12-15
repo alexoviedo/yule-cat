@@ -588,6 +588,8 @@ export class UIManager {
     const obstacleCueHtml =
       s.phase === 'road' || s.phase === 'midnight'
         ? `
+        <div id="lantern-chip" class="lantern-chip hidden"></div>
+        <div id="hide-cue" class="hide-cue hidden"><span id="hide-cue-text"></span></div>
         <div id="obstacle-cue" class="obstacle-cue hidden">
           <div class="obstacle-cue-row">
             <span id="obstacle-cue-sym" class="obstacle-cue-sym">↑</span>
@@ -710,6 +712,7 @@ export class UIManager {
               <span style="color:#ef6c5b">●</span>
               <strong>${s.decoys}</strong>
             </span>
+            <span id="hud-streak" class="hud-streak hidden" aria-label="Warm Streak"></span>
             <span class="stop-windows">${stopWindows}</span>
           </div>
         </div>
@@ -1121,6 +1124,48 @@ export class UIManager {
       }
     }
 
+    // Warm Streak chip: glows brighter at each tier
+    const streakEl = this.root.querySelector<HTMLElement>('#hud-streak');
+    if (streakEl) {
+      const show = s.streak >= 2;
+      streakEl.classList.toggle('hidden', !show);
+      if (show) {
+        const label = `🔥 x${s.streakMult} · ${s.streak}`;
+        if (streakEl.textContent !== label) {
+          streakEl.textContent = label;
+          streakEl.dataset.tier = String(s.streakMult);
+        }
+      }
+    }
+    // Gluggagægir's lantern shows the next attack symbol early
+    const lanternEl = this.root.querySelector<HTMLElement>('#lantern-chip');
+    if (lanternEl) {
+      const pt = s.cat.previewType;
+      const show = !!pt && s.cat.attack.stage === 'idle' && s.boons.includes('gluggagaegir');
+      lanternEl.classList.toggle('hidden', !show);
+      if (show && pt) {
+        const txt: Record<string, string> = {
+          swipe: '🏮 Swipe coming → JUMP',
+          bite: '🏮 Bite coming → SLIDE',
+          pounce: '🏮 Pounce coming → keep running',
+          gust: '🏮 Gust coming → SLIDE / brace'
+        };
+        lanternEl.textContent = txt[pt] ?? '🏮 The Cat is about to strike';
+      }
+    }
+    // Barn hide: hold still while the Cat's eye sweeps past
+    const hideEl = this.root.querySelector<HTMLElement>('#hide-cue');
+    if (hideEl) {
+      const sp = s.setPiece;
+      const hiding = !!sp && sp.kind === 'barn_hide' && sp.active;
+      hideEl.classList.toggle('hidden', !hiding);
+      if (hiding && sp) {
+        hideEl.classList.toggle('now', sp.exposed);
+        const t = this.root.querySelector<HTMLElement>('#hide-cue-text');
+        if (t) t.textContent = sp.exposed ? 'HOLD STILL! The eye is on the barn' : 'Hide in the hay… wait for the eye to look away';
+      }
+    }
+
     const obsCueEl = this.root.querySelector<HTMLElement>('#obstacle-cue');
     const showObstacleCues =
       (s.phase === 'road' || s.phase === 'midnight') &&
@@ -1136,7 +1181,14 @@ export class UIManager {
         const upcoming = s.obstacles.find(
           (o) =>
             !o.triggered &&
-            (o.kind === 'fence' || o.kind === 'eaves' || o.kind === 'snow_drift') &&
+            (o.kind === 'fence' ||
+              o.kind === 'eaves' ||
+              o.kind === 'snow_drift' ||
+              o.kind === 'snowball' ||
+              o.kind === 'log_sled' ||
+              o.kind === 'sheep' ||
+              o.kind === 'pine_branch' ||
+              o.kind === 'frozen_stream') &&
             o.x + o.width * 0.5 - s.player.x > -0.25 &&
             o.x - o.width * 0.5 - s.player.x < 22
         );
@@ -1146,8 +1198,11 @@ export class UIManager {
           if (tti <= 1.35) {
             shownObs = true;
             const needsSlide =
-              upcoming.kind === 'eaves' ||
-              (upcoming.kind === 'snow_drift' && s.garments.includes('socks'));
+              !s.player.sledding &&
+              (upcoming.kind === 'eaves' ||
+                upcoming.kind === 'pine_branch' ||
+                upcoming.kind === 'frozen_stream' ||
+                (upcoming.kind === 'snow_drift' && s.garments.includes('socks')));
             const actNow = needsSlide
               ? tti <= 0.65 && !s.player.sliding
               : tti <= 0.58 && tti >= -0.05 && (s.player.grounded || s.player.onRoof);
@@ -1161,15 +1216,20 @@ export class UIManager {
               if (actNow) {
                 textEl.textContent = `${needsSlide ? 'SLIDE NOW!' : 'JUMP NOW!'}${keyStr}`;
               } else if (needsSlide) {
-                textEl.textContent =
-                  upcoming.kind === 'eaves'
-                    ? 'Low eaves ahead — get ready to SLIDE'
-                    : 'Snowdrift — get ready to SLIDE';
+                const slideNames: Record<string, string> = {
+                  eaves: 'Low eaves ahead',
+                  pine_branch: 'Low pine branch ahead',
+                  frozen_stream: 'Frozen stream — glide across'
+                };
+                textEl.textContent = `${slideNames[upcoming.kind] ?? 'Snowdrift'} — get ready to SLIDE`;
               } else {
-                textEl.textContent =
-                  upcoming.kind === 'fence'
-                    ? 'Fence ahead — get ready to JUMP'
-                    : 'Snowdrift ahead — get ready to JUMP';
+                const jumpNames: Record<string, string> = {
+                  fence: 'Fence ahead',
+                  snowball: 'Rolling snowball',
+                  log_sled: 'Log in the road',
+                  sheep: 'Sheep on the road'
+                };
+                textEl.textContent = `${jumpNames[upcoming.kind] ?? 'Snowdrift ahead'} — get ready to JUMP`;
               }
             }
             if (fillEl) {

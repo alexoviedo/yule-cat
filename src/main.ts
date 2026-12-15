@@ -421,6 +421,22 @@ function bootstrap(): void {
         );
       } else if (ev.type === 'dodge_clean') {
         scene.kickAurora(0.75);
+      } else if (ev.type === 'streak_up') {
+        vibrate(10);
+        scene.kickAurora(0.5 + (ev.value ?? 2) * 0.2);
+        scene.triggerVisualFlash(0.1 + (ev.value ?? 2) * 0.04, 0xffe08a);
+      } else if (ev.type === 'air_jump') {
+        scene.spawnSnowBurst(snapshot.player.x, snapshot.player.y + 0.1, 0.1, 8, 3.0, 2.4);
+      } else if (ev.type === 'cat_skid') {
+        scene.addCameraShake(0.3);
+        scene.spawnSnowBurst(snapshot.player.x - 3.2, 0.2, 0.0, 22, 5.0, 3.6);
+      } else if (ev.type === 'sausage_block') {
+        vibrate(12);
+        scene.triggerVisualFlash(0.3, 0xffa56a);
+      } else if (ev.type === 'plank_collapse') {
+        scene.addCameraShake(0.5);
+        vibrate(40);
+        scene.spawnSnowBurst(snapshot.player.x - 4, 0.3, 0.0, 26, 4.5, 3.2);
       } else if (ev.type === 'sprint') {
         vibrate(14);
         scene.triggerVisualFlash(0.18, 0xffd878);

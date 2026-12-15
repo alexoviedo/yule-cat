@@ -536,6 +536,50 @@ export class SoundEngine {
           this.playScheduledNote(523.25, 0, 0.22, 'triangle', 0.13);
           this.playScheduledNote(659.25, 0.09, 0.26, 'triangle', 0.14);
           break;
+        case 'streak_up': {
+          // Rising bell chime per streak tier (x2, x3, x4)
+          const tier = Math.max(2, Math.min(4, ev.value ?? 2));
+          const base = [0, 0, 659.25, 783.99, 987.77][tier];
+          this.playScheduledNote(base, 0, 0.3, 'sine', 0.13);
+          this.playScheduledNote(base * 1.5, 0.07, 0.34, 'triangle', 0.09);
+          if (tier >= 4) this.playScheduledNote(base * 2, 0.14, 0.4, 'sine', 0.08);
+          break;
+        }
+        case 'streak_break':
+          this.playTone(330, 196, 0.18, 'triangle', 0.08);
+          break;
+        case 'air_jump':
+          this.playTone(420, 780, 0.12, 'sine', 0.1);
+          this.play('swish1', { vol: 0.35, rate: 1.6 });
+          break;
+        case 'cat_skid':
+          this.play('swish2', { vol: 0.7, rate: 0.6 });
+          this.play('growl2', { vol: 0.35, rate: 1.4, delay: 0.1 });
+          this.playTone(520, 140, 0.4, 'sawtooth', 0.05);
+          break;
+        case 'sausage_block':
+          this.play('hit2', { vol: 0.35, rate: 1.5 });
+          this.playScheduledNote(698.46, 0, 0.16, 'triangle', 0.13);
+          this.playScheduledNote(880, 0.07, 0.2, 'triangle', 0.12);
+          break;
+        case 'set_piece_start':
+          this.playScheduledNote(392, 0, 0.3, 'triangle', 0.1);
+          this.playScheduledNote(587.33, 0.12, 0.4, 'triangle', 0.1);
+          break;
+        case 'set_piece_end':
+          this.playScheduledNote(659.25, 0, 0.3, 'sine', 0.1);
+          this.playScheduledNote(987.77, 0.1, 0.4, 'sine', 0.1);
+          break;
+        case 'plank_collapse':
+          this.play('thud', { vol: 0.8, rate: 0.5, lowpass: 700 });
+          this.play('hit1', { vol: 0.4, rate: 0.7, delay: 0.12 });
+          break;
+        case 'challenge_step':
+          this.playTone(660, 880, 0.1, 'triangle', 0.1);
+          break;
+        case 'challenge_miss':
+          this.playTone(250, 180, 0.16, 'triangle', 0.09);
+          break;
         case 'dodge_clean':
           this.playTone(440, 554, 0.08, 'sine', 0.07);
           this.play('swish3', { vol: 0.35, rate: 1.4 });
@@ -739,6 +783,18 @@ export class SoundEngine {
       const notes = [440.0, 523.25, 587.33, 523.25, 659.25, 587.33];
       notes.forEach((f, i) =>
         this.playScheduledNote(f, i * 0.09, 0.14, 'triangle', 0.14)
+      );
+    } else if (boon === 'stekkjarstaur') {
+      // Two stiff springy hops, a stiff-legged little march
+      const notes = [329.63, 329.63, 493.88, 493.88, 659.25];
+      notes.forEach((f, i) =>
+        this.playScheduledNote(f, i * 0.1, 0.1, 'square', 0.07)
+      );
+    } else if (boon === 'thvorusleikir') {
+      // Slow, slippery glide: a sliding, wobbling lullaby
+      const notes = [523.25, 466.16, 392.0, 349.23, 392.0];
+      notes.forEach((f, i) =>
+        this.playScheduledNote(f, i * 0.16, 0.3, 'sine', 0.12)
       );
     } else if (boon === 'stufur') {
       // Tiny sparkling high-register music-box twinkle
