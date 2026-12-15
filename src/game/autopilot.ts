@@ -149,6 +149,12 @@ export class AutopilotBot {
     const p = snapshot.player;
     const cat = snapshot.cat;
     const atk = cat.attack;
+    const sp = snapshot.setPiece;
+    const hiding = !!sp && sp.kind === 'barn_hide' && sp.active;
+    // Barn hide: stay perfectly still while the Cat's eye sweeps past
+    if (hiding) return;
+    const onBridge = !!sp && sp.kind === 'plank_bridge' && sp.active;
+    const sledding = p.sledding;
 
     // 1. Emergency Decoy throw based on profile discipline
     if (
@@ -162,6 +168,7 @@ export class AutopilotBot {
 
     // 1b. Warmth Surge sprint when Cat creeps close or after recovering from a stumble
     if (
+      !sledding &&
       p.sprintCooldown <= 0 &&
       p.sprintTimer <= 0 &&
       (cat.leash < this.profile.sprintLeashThreshold || p.stumbleTimer > 0.1) &&
@@ -234,7 +241,14 @@ export class AutopilotBot {
     const upcoming = snapshot.obstacles.find(
       (o) =>
         !o.triggered &&
-        (o.kind === 'fence' || o.kind === 'eaves' || o.kind === 'snow_drift') &&
+        (o.kind === 'fence' ||
+          o.kind === 'eaves' ||
+          o.kind === 'snow_drift' ||
+          o.kind === 'snowball' ||
+          o.kind === 'log_sled' ||
+          o.kind === 'sheep' ||
+          o.kind === 'pine_branch' ||
+          o.kind === 'frozen_stream') &&
         o.x + o.width * 0.5 > p.x - 0.55 &&
         o.x < p.x + 5.2
     );
@@ -253,14 +267,32 @@ export class AutopilotBot {
           (atk.type === 'bite' || atk.type === 'gust') &&
           (atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer < 0.28));
 
-        if (upcoming.kind === 'fence') {
-          const triggerDist = this.obstacleLate ? 0.55 : 3.1;
+        const jumpy =
+          upcoming.kind === 'fence' ||
+          upcoming.kind === 'snowball' ||
+          upcoming.kind === 'log_sled' ||
+          upcoming.kind === 'sheep';
+        if (jumpy) {
+          // A rolling snowball closes faster than a fence, so jump a little earlier
+          const lead = upcoming.kind === 'snowball' ? 1.35 : 1;
+          const triggerDist = this.obstacleLate ? 0.55 * lead : 3.1 * lead;
           if (dist < triggerDist && dist > 0.05 && (!dodgingLowAttack || dist <= 2.4)) {
             frame.jumpPressed = true;
             frame.jumpHeld = true;
           }
-        } else if (upcoming.kind === 'eaves') {
+        } else if (
+          upcoming.kind === 'eaves' ||
+          upcoming.kind === 'pine_branch' ||
+          upcoming.kind === 'frozen_stream'
+        ) {
           const triggerDist = this.obstacleLate ? 0.65 : 3.6;
+          if (sledding) {
+            // The sled can't slide; hop instead
+            if (dist < 2.6 && dist > 0.05) {
+              frame.jumpPressed = true;
+              frame.jumpHeld = true;
+            }
+          } else
           if (dist < triggerDist && dist > -(upcoming.width * 0.5 + 0.5)) {
             frame.slidePressed = !p.sliding;
             frame.slideHeld = true;
@@ -282,6 +314,8 @@ export class AutopilotBot {
 
     // 4. Opportunistic Quick-Knit when safe & decoy empty (never when low on hearts!)
     if (
+      !onBridge &&
+      !sledding &&
       snapshot.decoys === 0 &&
       snapshot.hearts > 1 &&
       snapshot.wool >= SIM_CONFIG.farmKnitWoolCost + SIM_CONFIG.quickKnitWoolCost &&

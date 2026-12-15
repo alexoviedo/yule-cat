@@ -12,6 +12,8 @@ import type {
   RunPhase,
   RunSummary,
   SaveData,
+  SetPieceKind,
+  SetPieceState,
   SimEvent,
   SimulationSnapshot,
   WoolPickup,
@@ -25,7 +27,7 @@ import {
   FARM_STOPS,
   SIM_CONFIG
 } from './config';
-import { RoadChunkSpawner } from './chunks';
+import { RoadChunkSpawner, type SetPieceSegment } from './chunks';
 import { createInitialCatState, updateCatAI } from './catAI';
 import { createFarmBeatState, updateFarmBeat } from './knitting';
 
@@ -137,6 +139,21 @@ export class LastStitchSimulation {
   private jumpBufferTimer = 0;
   private slideBufferTimer = 0;
 
+  // --- Batch 2: Warm Streak, boons, set pieces ---
+  public streak = 0;
+  private orbitTimer = 0; // Bjúgnakrækir orbiting sausage recharge
+  private slickTrails: { x0: number; x1: number; t: number; open: boolean }[] = [];
+  private skidCooldown = 0;
+  private setPieceSegments: SetPieceSegment[] = [];
+  private setPiecePlan: Partial<Record<number, SetPieceKind>> = {};
+  private setPieceAnnounced = new Set<number>();
+  private setPiece: SetPieceState | null = null;
+  private hideNoticeCooldown = 0;
+  private hideTimeLeft = 0;
+  private hideDone = new Set<number>();
+  private bridgeReward = new Set<number>();
+  private lastSetPieceKind: SetPieceKind | null = null;
+
   constructor(seed = Date.now()) {
     this.rng = createMulberry32(seed);
     this.spawner = new RoadChunkSpawner(this.rng);
@@ -167,13 +184,58 @@ export class LastStitchSimulation {
       baseSpeed: SIM_CONFIG.baseRunSpeed,
       hitboxScale: 1,
       facing: 1,
-      stridePhase: 0
+      stridePhase: 0,
+      airJumpsLeft: 0,
+      sledding: false
     };
+  }
+
+  public get streakMult(): number {
+    return this.streak >= 8 ? 4 : this.streak >= 5 ? 3 : this.streak >= 2 ? 2 : 1;
+  }
+
+  private registerClean(): void {
+    const before = this.streakMult;
+    this.streak += 1;
+    const after = this.streakMult;
+    if (after > before) {
+      // x3 and above nudge the Cat back a little
+      if (after >= 3) this.cat.leash = Math.min(0.95, this.cat.leash + 0.015);
+      this.eventsQueue.push({ type: 'streak_up', value: after });
+    }
+  }
+
+  private breakStreak(): void {
+    if (this.streak >= 2) this.eventsQueue.push({ type: 'streak_break', value: this.streak });
+    this.streak = 0;
+  }
+
+  /** Pick 2 of the 4 set pieces and 2 of the 3 stops for this night (seeded). */
+  private planSetPieces(): void {
+    const kinds: SetPieceKind[] = ['rooftop_run', 'sled_ride', 'plank_bridge', 'barn_hide'];
+    const stops = [1, 2, 3];
+    for (const arr of [kinds, stops] as (SetPieceKind | number)[][]) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+    }
+    this.setPiecePlan = { [stops[0]]: kinds[0], [stops[1]]: kinds[1] };
   }
 
   public startRun(save: SaveData, options?: StartRunOptions): void {
     this.rng = createMulberry32(options?.seed ?? Math.floor(Math.random() * 1e9));
     this.spawner = new RoadChunkSpawner(this.rng);
+    this.planSetPieces();
+    this.streak = 0;
+    this.orbitTimer = 0;
+    this.slickTrails = [];
+    this.skidCooldown = 0;
+    this.setPieceAnnounced.clear();
+    this.hideDone.clear();
+    this.bridgeReward.clear();
+    this.setPiece = null;
+    this.setPieceSegments = [];
     this.upgrades = { ...save.upgrades };
 
     const nextDifficulty: Difficulty = options?.difficulty ?? 'classic';
@@ -211,8 +273,7 @@ export class LastStitchSimulation {
     // Starting decoys: Pompom Hat grants 1, Warm Hearth rank 2+ grants +1, Bjúgnakrækir grants +1
     this.decoys =
       (this.garments.includes('pompom_hat') ? 1 : 0) +
-      (this.upgrades.warm_hearth >= 2 ? 1 : 0) +
-      (this.boons.includes('bjugnakraekir') ? 1 : 0);
+      (this.upgrades.warm_hearth >= 2 ? 1 : 0);
     this.decoyRechargeTimer = diffCfg.decoyRechargeSeconds;
 
     this.childrenSaved = 0;
@@ -391,7 +452,19 @@ export class LastStitchSimulation {
     this.cat.attackCooldown = stop === 4 ? 2.4 : 3.2;
 
     this.spawner.reset(this.player.x);
-    this.spawner.fillAhead(this.player.x, stop, this.obstacles, this.pickups);
+    this.setPieceSegments = [];
+    this.setPiece = null;
+    this.setPieceAnnounced.clear();
+    this.hideDone.clear();
+    this.bridgeReward.clear();
+    this.streak = 0;
+    this.slickTrails = [];
+    this.cat.roofMode = false;
+    this.cat.previewType = null;
+    this.player.sledding = false;
+    this.player.airJumpsLeft = 0;
+    this.spawner.queueSetPiece(stop <= 3 ? this.setPiecePlan[stop] ?? null : null);
+    this.spawner.fillAhead(this.player.x, stop, this.obstacles, this.pickups, this.setPieceSegments);
 
     if (!isRetry) {
       this.saveStopCheckpoint(this.phase);
@@ -418,7 +491,7 @@ export class LastStitchSimulation {
       if (diffCfg.farmHeartRefill === 'full') {
         this.hearts = this.maxHearts;
       } else {
-        this.hearts = Math.min(this.maxHearts, this.hearts + 1);
+        this.hearts = Math.min(this.maxHearts, this.hearts + (diffCfg.farmHeartRefill as number));
       }
       if (this.hearts > prevHearts) {
         this.eventsQueue.push({ type: 'heart_refill', value: this.hearts });
@@ -547,6 +620,14 @@ export class LastStitchSimulation {
     const hasScarf = this.garments.includes('scarf');
     const hasHurda = this.boons.includes('hurdaskellir');
     const hasSausage = this.boons.includes('bjugnakraekir');
+    const hasStek = this.boons.includes('stekkjarstaur');
+    const hasThv = this.boons.includes('thvorusleikir');
+
+    // Set pieces (rooftop run, sled ride, plank bridge, barn hide)
+    const sp = this.updateSetPiece(input, dt);
+    if (sp.frozen) {
+      this.phaseTimer = Math.max(0, this.phaseTimer - dt); // hiding in the barn does not use up road time
+    }
 
     // Atmosphere scaling
     const targetWind =
@@ -569,7 +650,7 @@ export class LastStitchSimulation {
     p.gliding = false;
 
     // Pompom Hat auto-recharges decoy charge
-    if (hasPompomHat && this.decoys < (hasSausage ? 3 : 2)) {
+    if (hasPompomHat && this.decoys < 2) {
       this.decoyRechargeTimer -= dt;
       if (this.decoyRechargeTimer <= 0) {
         this.decoys += 1;
@@ -584,8 +665,21 @@ export class LastStitchSimulation {
     else this.slideBufferTimer = Math.max(0, this.slideBufferTimer - dt);
 
     // Jump input (0.14s landing buffer)
+    if (sp.frozen) {
+      this.jumpBufferTimer = 0;
+      this.slideBufferTimer = 0;
+    }
+    if (p.sledding) this.slideBufferTimer = 0;
+    if (this.jumpBufferTimer > 0 && !p.grounded && !p.onRoof && hasStek && p.airJumpsLeft > 0 && !p.sledding) {
+      // Stekkjarstaur: springy second leap in mid-air
+      this.jumpBufferTimer = 0;
+      p.airJumpsLeft -= 1;
+      p.vy = SIM_CONFIG.jumpVelocity * 0.92;
+      this.eventsQueue.push({ type: 'air_jump' });
+    }
     if (this.jumpBufferTimer > 0 && (p.grounded || p.onRoof)) {
       this.jumpBufferTimer = 0;
+      p.airJumpsLeft = hasStek ? 1 : 0;
       p.vy = SIM_CONFIG.jumpVelocity;
       p.grounded = false;
       p.onRoof = false;
@@ -605,6 +699,7 @@ export class LastStitchSimulation {
         (hasSocks ? SIM_CONFIG.socksSlideDurationBonus : 0);
       p.quickKnitting = false;
       this.eventsQueue.push({ type: 'slide' });
+      if (hasThv) this.slickTrails.push({ x0: p.x, x1: p.x, t: 0, open: true });
     }
 
     if (p.sliding) {
@@ -612,6 +707,9 @@ export class LastStitchSimulation {
       if (p.slideTimer <= 0 && !input.slideHeld) {
         p.sliding = false;
       }
+    }
+    if (p.sledding) {
+      p.sliding = false;
     }
     p.bracing = p.grounded && input.slideHeld;
 
@@ -689,8 +787,11 @@ export class LastStitchSimulation {
     if (p.quickKnitting) speedMult *= SIM_CONFIG.quickKnitSlowFactor;
     if (p.stumbleTimer > 0) speedMult *= 0.65;
     if (p.bracing && !p.sliding) speedMult *= 0.86;
+    if (p.sledding) speedMult *= 1.28;
+    if (sp.frozen) speedMult = 0;
 
     // Update Cat AI & Attacks
+    const evBefore = this.eventsQueue.length;
     const catResult = updateCatAI(
       this.cat,
       p,
@@ -702,8 +803,13 @@ export class LastStitchSimulation {
       this.rng,
       this.eventsQueue,
       diffCfg,
-      this.adaptiveHelpActive
+      this.adaptiveHelpActive,
+      sp.suppressCat
     );
+    // Dodges feed the Warm Streak
+    for (let i = evBefore; i < this.eventsQueue.length; i++) {
+      if (this.eventsQueue[i].type === 'dodge_clean') this.registerClean();
+    }
 
     // First-time per-attack slow-mo tutorial tracking
     const atk = this.cat.attack;
@@ -729,6 +835,16 @@ export class LastStitchSimulation {
       this.eventsQueue.push({ type: 'gust_glide' });
     }
 
+    if (catResult.hitByCat && hasSausage && this.orbitTimer <= 0 && this.cat.attack.type === 'swipe') {
+      // Bjúgnakrækir: the orbiting sausage snatches the swipe out of the air
+      catResult.hitByCat = false;
+      this.orbitTimer = 90;
+      this.cat.leash = Math.max(0.05, this.cat.leash - 0.24); // the sausage saves the heart, but the Cat still gains ground
+      this.eventsQueue.push({ type: 'sausage_block' });
+      this.showBanner('The sausage took the swipe!', 1.4);
+    }
+    this.orbitTimer = Math.max(0, this.orbitTimer - dt);
+
     if (catResult.hitByCat) {
       this.applyCatStrikePenalty(
         this.cat.attack.type === 'gust'
@@ -739,6 +855,10 @@ export class LastStitchSimulation {
 
     p.speed = p.baseSpeed * speedMult;
     p.x += p.speed * dt;
+    for (const o of this.obstacles) {
+      if (o.vx) o.x += o.vx * dt;
+    }
+    this.updateSlickTrails(dt, hasThv);
     p.stridePhase += dt * p.speed * 0.9;
 
     // Vertical physics + Turf Roof surface check
@@ -759,7 +879,7 @@ export class LastStitchSimulation {
     }
 
     // Spawn shuffled chunks ahead
-    this.spawner.fillAhead(p.x, this.stopIndex, this.obstacles, this.pickups);
+    this.spawner.fillAhead(p.x, this.stopIndex, this.obstacles, this.pickups, this.setPieceSegments);
 
     // Update active thrown decoys & check if Cat bats them
     for (const d of this.activeDecoys) {
@@ -816,6 +936,188 @@ export class LastStitchSimulation {
     }
   }
 
+
+  /**
+   * Set pieces: 1 or 2 scripted spectacle beats per night. Each is telegraphed by a banner well in
+   * advance, and the Cat never attacks during one, so a set piece can surprise but never ambush.
+   */
+  private updateSetPiece(
+    input: InputFrame,
+    dt: number
+  ): { frozen: boolean; suppressCat: boolean } {
+    const p = this.player;
+    const out = { frozen: false, suppressCat: false };
+    if (this.phase !== 'road') {
+      this.setPiece = null;
+      p.sledding = false;
+      this.cat.roofMode = false;
+      return out;
+    }
+
+    this.hideNoticeCooldown = Math.max(0, this.hideNoticeCooldown - dt);
+    let seg: SetPieceSegment | null = null;
+    let segIdx = -1;
+    this.setPieceSegments.forEach((g, i) => {
+      if (seg === null && p.x >= g.startX - 24 && p.x <= g.endX + 0.5) {
+        seg = g;
+        segIdx = i;
+      }
+    });
+    const was = this.setPiece;
+    const segment = seg as SetPieceSegment | null;
+
+    if (!segment) {
+      if (was && was.active) this.eventsQueue.push({ type: 'set_piece_end', detail: was.kind });
+      this.setPiece = null;
+      p.sledding = false;
+      this.cat.roofMode = false;
+      return out;
+    }
+
+    const key = Math.round(segment.startX);
+    const inside = p.x >= segment.startX;
+    const kind = segment.kind;
+    const span = Math.max(1, segment.endX - segment.startX);
+
+    // Advance warning banner
+    if (!inside && !this.setPieceAnnounced.has(key)) {
+      this.setPieceAnnounced.add(key);
+      const warn: Record<SetPieceKind, string> = {
+        plank_bridge: 'A rickety plank bridge ahead — keep running, do not stop!',
+        sled_ride: 'A sled waits at the hill top — jump the hazards!',
+        rooftop_run: 'The Cat bounds up onto the rooftops!',
+        barn_hide: 'Duck into the barn — keep still when its eye passes!'
+      };
+      this.showBanner(warn[kind], 2.6);
+    }
+
+    const state: SetPieceState = {
+      kind,
+      startX: segment.startX,
+      endX: segment.endX,
+      active: inside,
+      progress: Math.max(0, Math.min(1, (p.x - segment.startX) / span)),
+      timer: this.hideTimeLeft,
+      eyeSweep: 0,
+      exposed: false,
+      telegraph: Math.max(0, (segment.startX - p.x) / Math.max(1, p.speed))
+    };
+
+    if (!inside) {
+      this.setPiece = state;
+      return out;
+    }
+    if (!was || !was.active || was.kind !== kind) {
+      this.eventsQueue.push({ type: 'set_piece_start', detail: kind });
+      this.lastSetPieceKind = kind;
+      if (kind === 'barn_hide') this.hideTimeLeft = 6.4;
+      if (kind === 'rooftop_run') this.showBanner('Run! The Cat is racing along the roofs.', 2.2);
+      if (kind === 'sled_ride') this.showBanner('Whee! Jump the hazards!', 1.8);
+    }
+
+    if (kind === 'sled_ride') {
+      p.sledding = true;
+      out.suppressCat = true;
+      this.cat.leash = Math.min(0.95, this.cat.leash + dt * 0.012);
+    } else {
+      p.sledding = false;
+    }
+
+    if (kind === 'rooftop_run') {
+      this.cat.roofMode = true;
+      out.suppressCat = true;
+    } else if (this.cat.roofMode) {
+      this.cat.roofMode = false;
+    }
+
+    if (kind === 'plank_bridge') {
+      out.suppressCat = true;
+      // Stopping on a collapsing bridge is the only way to get hurt: keep running!
+      if ((p.quickKnitting || (p.bracing && !p.sliding)) && p.invulnTimer <= 0) {
+        this.applyObstaclePenalty();
+        this.showBanner('Keep moving — the planks are giving way!', 1.2);
+      }
+      if (p.x >= segment.endX - 0.8 && !this.bridgeReward.has(key)) {
+        this.bridgeReward.add(key);
+        this.cat.leash = Math.min(0.95, this.cat.leash + 0.1);
+        this.eventsQueue.push({ type: 'plank_collapse' });
+        this.showBanner('The bridge collapses behind you — the Cat is cut off!', 2.4);
+      }
+    }
+
+    if (kind === 'barn_hide' && !this.hideDone.has(key)) {
+      out.suppressCat = true;
+      out.frozen = true;
+      p.x = Math.min(p.x, segment.startX + 0.4);
+      p.invulnTimer = Math.max(p.invulnTimer, 0.3);
+      this.hideTimeLeft -= dt;
+      const t = 6.4 - this.hideTimeLeft;
+      // The Cat's eye sweeps across the barn; |sweep| < 0.4 means it is looking right at you
+      state.eyeSweep = Math.sin(t * 1.25 + 0.6);
+      state.exposed = Math.abs(state.eyeSweep) < 0.4;
+      state.timer = this.hideTimeLeft;
+      const moved =
+        input.jumpPressed ||
+        input.slidePressed ||
+        input.decoyPressed ||
+        input.sprintPressed ||
+        input.quickKnitHeld ||
+        input.knitTapPressed;
+      if (state.exposed && moved && this.hideNoticeCooldown <= 0) {
+        this.hideNoticeCooldown = 1.6;
+        this.cat.leash = Math.max(0.05, this.cat.leash - 0.09);
+        this.cat.surgeVisual = 1;
+        this.showBanner('The Cat noticed you!', 1.2);
+        this.eventsQueue.push({ type: 'hit_obstacle', detail: 'noticed' });
+        this.breakStreak();
+      }
+      if (this.hideTimeLeft <= 0) {
+        this.hideDone.add(key);
+        this.cat.leash = Math.min(0.95, this.cat.leash + 0.12);
+        this.showBanner('The Cat prowled past. Slip out!', 2.0);
+        this.eventsQueue.push({ type: 'set_piece_end', detail: kind });
+        out.frozen = false;
+        p.x = segment.startX + 0.6; // step out of the barn
+      }
+    } else if (kind === 'barn_hide' && this.hideDone.has(key)) {
+      // already hidden: carry on running through the rest of the chunk
+    }
+
+    void segIdx;
+    this.setPiece = state;
+    return out;
+  }
+
+  private updateSlickTrails(dt: number, hasThv: boolean): void {
+    const p = this.player;
+    this.skidCooldown = Math.max(0, this.skidCooldown - dt);
+    for (const tr of this.slickTrails) {
+      tr.t += dt;
+      if (tr.open) {
+        if (p.sliding) tr.x1 = p.x;
+        else tr.open = false;
+      }
+    }
+    this.slickTrails = this.slickTrails.filter((tr) => tr.t < 9 && tr.x1 > p.x - 60);
+    if (!hasThv || this.skidCooldown > 0 || this.cat.distractedTimer > 0) return;
+    // Where the Cat is running (it trails Sigga by a leash-dependent gap)
+    const catX = p.x - (3 + this.cat.leash * 14);
+    for (let i = 0; i < this.slickTrails.length; i++) {
+      const tr = this.slickTrails[i];
+      if (tr.open) continue;
+      if (catX >= tr.x0 - 0.6 && catX <= tr.x1 + 0.6) {
+        this.slickTrails.splice(i, 1);
+        this.skidCooldown = 3.5;
+        this.cat.doorDelayTimer = Math.max(this.cat.doorDelayTimer, 0.9);
+        this.cat.leash = Math.min(0.95, this.cat.leash + 0.06);
+        this.cat.surgeVisual = 0.3;
+        this.eventsQueue.push({ type: 'cat_skid' });
+        this.showBanner('The Cat skidded on the wool trail!', 1.4);
+        return;
+      }
+    }
+  }
+
   private findRoofSurfaceY(px: number, py: number, hasMittens: boolean): number {
     for (const obs of this.obstacles) {
       if (obs.kind !== 'roof_ledge') continue;
@@ -862,6 +1164,19 @@ export class LastStitchSimulation {
         continue;
       }
 
+      if (obs.kind === 'plank_bridge') continue; // handled by the bridge set piece
+
+      // Warm Streak: count obstacles Sigga has fully passed without a scratch
+      if (
+        !obs.triggered &&
+        !obs.cleared &&
+        obs.kind !== 'roof_ledge' &&
+        p.x > obs.x + obs.width * 0.5 + pHalfW + 0.2
+      ) {
+        obs.cleared = true;
+        this.registerClean();
+      }
+
       if (obs.triggered) continue;
       const dx = Math.abs(p.x - obs.x);
       if (dx > obs.width * 0.46 + pHalfW) continue;
@@ -890,6 +1205,38 @@ export class LastStitchSimulation {
           obs.triggered = true;
           this.applyObstaclePenalty();
         }
+      } else if (obs.kind === 'snowball' || obs.kind === 'log_sled') {
+        // Jump it (a rolling snowball hits as hard as a fence)
+        if (p.y < obs.height * 0.78) {
+          obs.triggered = true;
+          this.applyObstaclePenalty();
+        }
+      } else if (obs.kind === 'pine_branch') {
+        // Low overhead branch: slide under, like barn eaves
+        if (p.y + pHeight > obs.y + 0.14) {
+          obs.triggered = true;
+          this.applyObstaclePenalty();
+        }
+      } else if (obs.kind === 'frozen_stream') {
+        // Sliding glides across the ice (and so does a jump); running on it stumbles
+        if (p.y < 0.3 && !p.sliding && p.sprintTimer <= 0 && !p.sledding) {
+          obs.triggered = true;
+          p.stumbleTimer = 0.5;
+          this.cat.leash = Math.max(0.02, this.cat.leash - diffCfg.obstacleLeashHit * hitScale * 0.65);
+          this.cat.surgeVisual = 0.7;
+          this.breakStreak();
+          this.eventsQueue.push({ type: 'hit_obstacle', detail: 'frozen_stream' });
+        }
+      } else if (obs.kind === 'sheep') {
+        // A startled sheep is a mild stumble, never a heavy hit
+        if (p.y < 0.55 && p.sprintTimer <= 0) {
+          obs.triggered = true;
+          p.stumbleTimer = 0.4;
+          this.cat.leash = Math.max(0.02, this.cat.leash - diffCfg.obstacleLeashHit * hitScale * 0.5);
+          this.cat.surgeVisual = 0.5;
+          this.breakStreak();
+          this.eventsQueue.push({ type: 'hit_obstacle', detail: 'sheep' });
+        }
       } else if (obs.kind === 'snow_drift') {
         // Snow drift slows unless jumped over, slid through with Socks, or Surged through!
         if (p.y < 0.42 && !(p.sliding && hasSocks) && p.sprintTimer <= 0) {
@@ -900,6 +1247,7 @@ export class LastStitchSimulation {
             this.cat.leash - diffCfg.obstacleLeashHit * hitScale * 0.65
           );
           this.cat.surgeVisual = 0.7;
+          this.breakStreak();
           this.eventsQueue.push({ type: 'hit_obstacle', detail: 'snow_drift' });
         }
       }
@@ -919,7 +1267,8 @@ export class LastStitchSimulation {
         if (this.upgrades.sturdy_yarn > 0 && this.woolPickupCounter % (4 - this.upgrades.sturdy_yarn) === 0) {
           bonus = 1;
         }
-        const gain = item.value + bonus;
+        const mult = this.streakMult;
+        const gain = Math.round(item.value * (1 + (mult - 1) * 0.5)) + bonus;
         this.wool = Math.min(this.maxWool, this.wool + gain);
         this.woolEarnedThisRun += gain;
         this.eventsQueue.push({ type: 'wool', value: gain });
@@ -931,6 +1280,7 @@ export class LastStitchSimulation {
     if (this.player.invulnTimer > 0) return;
     const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
     const hitScale = this.adaptiveHelpActive ? SIM_CONFIG.adaptiveHelpHitScale : 1;
+    this.breakStreak();
     this.player.invulnTimer = 0.9;
     this.player.stumbleTimer = 0.55;
     this.cat.leash = Math.max(0, this.cat.leash - diffCfg.obstacleLeashHit * hitScale);
@@ -946,6 +1296,7 @@ export class LastStitchSimulation {
     if (sweaterIdx >= 0) {
       this.garments.splice(sweaterIdx, 1);
       this.heartsLostThisRun += 1;
+      this.breakStreak();
       this.player.invulnTimer = 1.35;
       this.cat.leash = Math.min(0.85, Math.max(0.32, this.cat.leash + 0.06));
       this.cat.surgeVisual = 1.0;
@@ -954,6 +1305,7 @@ export class LastStitchSimulation {
       return;
     }
 
+    this.breakStreak();
     const hitScale = this.adaptiveHelpActive ? SIM_CONFIG.adaptiveHelpHitScale : 1;
     this.hearts = Math.max(0, this.hearts - 1);
     this.heartsLostThisRun += 1;
@@ -1047,9 +1399,7 @@ export class LastStitchSimulation {
         this.boons.push(chosen);
       }
       if (chosen === 'stufur') {
-        this.player.hitboxScale = 0.68;
-      } else if (chosen === 'bjugnakraekir') {
-        this.decoys = Math.min(3, this.decoys + 1);
+        this.player.hitboxScale = 0.8;
       }
       this.eventsQueue.push({ type: 'boon_chosen', detail: chosen });
       this.yuleLad = null;
@@ -1152,7 +1502,12 @@ export class LastStitchSimulation {
       bannerText: this.bannerText,
       bannerTimer: this.bannerTimer,
       windIntensity: this.windIntensity,
-      whiteoutIntensity: this.whiteoutIntensity
+      whiteoutIntensity: this.whiteoutIntensity,
+      streak: this.streak,
+      streakMult: this.streakMult,
+      orbitReady: this.boons.includes('bjugnakraekir') && this.orbitTimer <= 0,
+      slickTrails: this.slickTrails.map((t) => ({ x0: t.x0, x1: t.x1, t: t.t })),
+      setPiece: this.setPiece ? { ...this.setPiece } : null
     };
   }
 }

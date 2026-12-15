@@ -15,7 +15,9 @@ export type BoonId =
   | 'hurdaskellir'
   | 'gluggagaegir'
   | 'bjugnakraekir'
-  | 'stufur';
+  | 'stufur'
+  | 'stekkjarstaur'   // Sheep-Cote Clod: springy double jump
+  | 'thvorusleikir';  // Spoon-Licker: slides leave a slippery wool trail the Cat skids on
 
 export type CatAttackType = 'swipe' | 'bite' | 'pounce' | 'gust';
 
@@ -26,7 +28,13 @@ export type ObstacleKind =
   | 'eaves'      // Low hanging barn eaves / icicles: slide under
   | 'roof_ledge' // Elevated turf roof: climb with Mittens for bonus wool / safe upper path
   | 'barn_door'  // Pass-through farm gate/door: slams behind Sigga with Hurðaskellir
-  | 'snow_drift';// Soft drift that slows unless jumped or slid with Socks
+  | 'snow_drift' // Soft drift that slows unless jumped or slid with Socks
+  | 'frozen_stream' // Wide ice: slide across (or jump), else stumble
+  | 'snowball'      // Rolling snowball: jump
+  | 'sheep'         // Wandering sheep: jump (mild stumble, never a heavy hit)
+  | 'log_sled'      // Log or sled on the road: jump
+  | 'pine_branch'   // Low pine branch: slide
+  | 'plank_bridge'; // Collapsing plank bridge (set piece): keep running, no stopping
 
 export interface GarmentDef {
   id: GarmentId;
@@ -97,6 +105,8 @@ export interface RoadObstacle {
   y: number;
   triggered: boolean;
   slammed: boolean;
+  vx?: number;        // moving obstacles (snowball rolls toward Sigga, sheep wanders)
+  cleared?: boolean;  // already counted toward the Warm Streak
 }
 
 export interface WoolPickup {
@@ -192,7 +202,17 @@ export interface SimEvent {
     | 'boon_chosen'
     | 'phase_change'
     | 'caught'
-    | 'victory';
+    | 'victory'
+    | 'streak_up'
+    | 'streak_break'
+    | 'air_jump'
+    | 'cat_skid'
+    | 'sausage_block'
+    | 'set_piece_start'
+    | 'set_piece_end'
+    | 'plank_collapse'
+    | 'challenge_step'
+    | 'challenge_miss';
   detail?: string;
   value?: number;
 }
@@ -220,6 +240,8 @@ export interface PlayerState {
   hitboxScale: number;
   facing: number;
   stridePhase: number;
+  airJumpsLeft: number; // Stekkjarstaur double jump
+  sledding: boolean;    // sled-ride set piece
 }
 
 export interface CatState {
@@ -237,6 +259,8 @@ export interface CatState {
   pawSwipe: number; // 0..1
   crouch: number;   // 0..1
   inhale: number;   // 0..1
+  previewType: CatAttackType | null; // Gluggagægir lantern: next attack revealed early
+  roofMode: boolean; // Cat bounding along the rooftops (set piece)
 }
 
 export interface RunSummary {
@@ -290,4 +314,23 @@ export interface SimulationSnapshot {
   bannerTimer: number;
   windIntensity: number; // 0..1
   whiteoutIntensity: number; // 0..1
+  streak: number;
+  streakMult: number; // 1..4
+  orbitReady: boolean; // Bjúgnakrækir orbiting sausage available
+  slickTrails: { x0: number; x1: number; t: number }[];
+  setPiece: SetPieceState | null;
+}
+
+export type SetPieceKind = 'rooftop_run' | 'sled_ride' | 'plank_bridge' | 'barn_hide';
+
+export interface SetPieceState {
+  kind: SetPieceKind;
+  startX: number;
+  endX: number;
+  active: boolean;
+  progress: number; // 0..1 across the segment
+  timer: number;    // barn_hide: seconds left
+  eyeSweep: number; // barn_hide: -1..1 eye position, |x|<0.35 = looking at the barn
+  exposed: boolean; // barn_hide: Cat's eye is over the barn right now
+  telegraph: number; // seconds until it starts (banner / warning)
 }

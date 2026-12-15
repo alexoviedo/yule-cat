@@ -228,7 +228,9 @@ export function loadPaintedAssets(maxAnisotropy: number, manager?: THREE.Loading
       hurdaskellir: makeYuleLadPortrait('hurdaskellir'),
       gluggagaegir: makeYuleLadPortrait('gluggagaegir'),
       bjugnakraekir: makeYuleLadPortrait('bjugnakraekir'),
-      stufur: makeYuleLadPortrait('stufur')
+      stufur: makeYuleLadPortrait('stufur'),
+      stekkjarstaur: makeYuleLadPortrait('stekkjarstaur'),
+      thvorusleikir: makeYuleLadPortrait('thvorusleikir')
     }
   };
 }
@@ -496,7 +498,9 @@ function makeYuleLadPortrait(boon: BoonId): THREE.CanvasTexture {
     hurdaskellir: { coat: '#3c2e28', hat: '#b84c2c', glow: 'rgba(217, 130, 43, 0.48)' },
     gluggagaegir: { coat: '#263848', hat: '#d6a438', glow: 'rgba(242, 193, 78, 0.48)' },
     bjugnakraekir: { coat: '#4a2924', hat: '#c95c38', glow: 'rgba(201, 92, 56, 0.48)' },
-    stufur: { coat: '#2d4652', hat: '#6fb4c7', glow: 'rgba(111, 180, 199, 0.48)' }
+    stufur: { coat: '#2d4652', hat: '#6fb4c7', glow: 'rgba(111, 180, 199, 0.48)' },
+    stekkjarstaur: { coat: '#4b4a3c', hat: '#e3d7b4', glow: 'rgba(214, 205, 160, 0.48)' },
+    thvorusleikir: { coat: '#33334f', hat: '#9a8fd0', glow: 'rgba(160, 150, 225, 0.48)' }
   };
   const p = palette[boon];
   paintRadialGlow(ctx, 128, 165, 14, 118, [

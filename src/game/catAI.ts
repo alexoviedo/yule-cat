@@ -45,7 +45,9 @@ export function createInitialCatState(
     jawOpen: 0,
     pawSwipe: 0,
     crouch: 0,
-    inhale: 0
+    inhale: 0,
+    previewType: null,
+    roofMode: false
   };
 }
 
@@ -60,7 +62,8 @@ export function updateCatAI(
   rng: () => number,
   events: SimEvent[],
   diffCfg: DifficultyConfig = DIFFICULTY_CONFIGS.classic,
-  adaptiveHelp = false
+  adaptiveHelp = false,
+  suppressAttacks = false
 ): { hitByCat: boolean; gustActive: boolean } {
   const stopIdx = Math.max(0, Math.min(3, stopIndex - 1));
   const hasGlugga = boons.includes('gluggagaegir');
@@ -117,7 +120,20 @@ export function updateCatAI(
   const atk = cat.attack;
   if (atk.stage === 'idle') {
     resetAttackVisuals(cat, dt);
+    if (suppressAttacks) {
+      // Set pieces (rooftop run, sled ride, bridge, barn): the Cat never attacks during these
+      cat.attackCooldown = Math.max(cat.attackCooldown, 0.9);
+      cat.previewType = null;
+    }
     cat.attackCooldown -= dt;
+    // Gluggagægir's lantern shows the next attack's symbol early
+    if (hasGlugga && !suppressAttacks && cat.attackCooldown <= 1.5 && cat.attackCooldown > 0 && cat.previewType === null) {
+      cat.previewType = pickFairAttack(
+        stopIndex, player, obstacles,
+        Math.max(SIM_CONFIG.minTelegraphSeconds, diffCfg.stopTelegraphBase[stopIdx]),
+        diffCfg.roadSpeedMult, hasSocks, rng
+      );
+    }
     if (cat.attackCooldown <= 0 && cat.doorDelayTimer <= 0) {
       const baseTelegraph =
         diffCfg.stopTelegraphBase[stopIdx] +
@@ -139,6 +155,7 @@ export function updateCatAI(
               rng
             );
       if (candidate) {
+        cat.previewType = null;
         atk.seq += 1;
         atk.type = candidate;
         atk.stage = 'telegraph';
@@ -251,13 +268,15 @@ function pickFairAttack(
     const endX = player.x + effSpeed * (telegraph + activeDur);
 
     for (const obs of obstacles) {
-      if (obs.kind !== 'fence' && obs.kind !== 'eaves' && obs.kind !== 'snow_drift') {
+      if (obs.kind === 'roof_ledge' || obs.kind === 'barn_door' || obs.kind === 'plank_bridge') {
         continue;
       }
       const obsHalf = obs.width * 0.5;
       let obsPrePad = 2.6;
       let obsPostPad = 3.0;
-      if (obs.kind === 'fence' || (obs.kind === 'snow_drift' && !hasSocks)) {
+      const jumpKind =
+        obs.kind === 'fence' || obs.kind === 'snowball' || obs.kind === 'log_sled' || obs.kind === 'sheep';
+      if (jumpKind || (obs.kind === 'snow_drift' && !hasSocks)) {
         obsPostPad = atk === 'swipe' || atk === 'gust' ? 3.6 : 3.2;
         obsPrePad = atk === 'swipe' ? 2.8 : 2.6 + socksOvershoot;
       } else {
@@ -308,6 +327,8 @@ function evaluateAttackResolution(
     if (!player.quickKnitting && player.stumbleTimer <= 0 && !player.bracing) {
       return 'dodged';
     }
+    // Stúfur is small enough to slide right under the pounce
+    if (hasStufur && player.sliding) return 'dodged';
     return 'hit';
   }
 

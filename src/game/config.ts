@@ -71,7 +71,7 @@ export const BOONS: Record<BoonId, BoonDef> = {
     ladName: 'Hurðaskellir',
     title: 'Door-Slammer',
     shortTag: 'Doors slam & stall Cat',
-    description: 'Farm gates and doors slam shut behind you on the road, pushing the Cat back; farm door stalls last much longer.',
+    description: 'Barn doors slam shut behind you and stay shut: a solid wall the Cat must climb, stalling it and pushing it back. Farm door stalls last much longer.',
     accent: '#d9822b'
   },
   gluggagaegir: {
@@ -86,8 +86,8 @@ export const BOONS: Record<BoonId, BoonDef> = {
     id: 'bjugnakraekir',
     ladName: 'Bjúgnakrækir',
     title: 'Sausage-Swiper',
-    shortTag: 'Sausage decoys hold longer',
-    description: 'Toss smoky sausages instead of pompoms (+1 decoy, cap 3) that distract the Cat 35% longer.',
+    shortTag: 'Orbiting sausage guard',
+    description: 'A sausage circles Sigga and snatches one swipe per stop. Your decoys hold the Cat 35% longer.',
     accent: '#c95c38'
   },
   stufur: {
@@ -95,8 +95,24 @@ export const BOONS: Record<BoonId, BoonDef> = {
     ladName: 'Stúfur',
     title: 'Stubby',
     shortTag: 'Smaller hitbox',
-    description: 'Shrinks Sigga’s silhouette and hitbox by 32%, letting tight swipes, bites, and beams miss cleanly.',
+    description: 'Shrinks Sigga by 32% so swipes miss, and lets her slide cleanly under the Cat’s pounce.',
     accent: '#6fb4c7'
+  },
+  stekkjarstaur: {
+    id: 'stekkjarstaur',
+    ladName: 'Stekkjarstaur',
+    title: 'Sheep-Cote Clod',
+    shortTag: 'Double jump',
+    description: 'Springy stiff legs: tap jump again in mid-air for a second leap. Clears tall hazards and reaches high wool.',
+    accent: '#d6cda0'
+  },
+  thvorusleikir: {
+    id: 'thvorusleikir',
+    ladName: 'Þvörusleikir',
+    title: 'Spoon-Licker',
+    shortTag: 'Slippery wool trail',
+    description: 'Every slide leaves a slick trail of wool. When the Cat reaches it, it skids and loses ground (once every few seconds).',
+    accent: '#a096e1'
   }
 };
 
@@ -104,7 +120,9 @@ export const ALL_BOON_IDS: BoonId[] = [
   'hurdaskellir',
   'gluggagaegir',
   'bjugnakraekir',
-  'stufur'
+  'stufur',
+  'stekkjarstaur',
+  'thvorusleikir'
 ];
 
 export const LOOM_UPGRADES: Record<LoomUpgradeId, LoomUpgradeDef> = {
@@ -197,9 +215,9 @@ export const SIM_CONFIG = {
   doorSlamLeashRelief: 0.07,
   doorSlamStallSeconds: 0.75,
   decoyPompomStallRoad: 2.5,
-  decoySausageMultiplier: 1.35,
+  decoySausageMultiplier: 1.15,
   decoyLeashRelief: 0.13,
-  decoySausageLeashRelief: 0.16,
+  decoySausageLeashRelief: 0.14,
 
   // Farm Beat (~5s rhythm knit + paw track tension)
   farmBasePawInterval: [1.55, 1.40, 1.25] as const,
@@ -208,7 +226,7 @@ export const SIM_CONFIG = {
   farmDoorStallBase: 2.5,
   farmDoorStallHurdaskellir: 4.5,
   farmDecoyStallBase: 3.3,
-  farmDecoyStallSausage: 5.6
+  farmDecoyStallSausage: 3.8
 };
 
 export interface DifficultyConfig {
@@ -236,7 +254,7 @@ export interface DifficultyConfig {
   sprintLeashBoost: number;
   sprintPhaseProgressMult: number;
   maxRetries: number;
-  farmHeartRefill: 'full' | 1;
+  farmHeartRefill: 'full' | 1 | 2;
 }
 
 export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
@@ -279,7 +297,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     gustUnbracedLeashHit: SIM_CONFIG.gustUnbracedLeashHit,
     obstacleLeashHit: SIM_CONFIG.obstacleLeashHit,
     stopTelegraphBase: SIM_CONFIG.stopTelegraphBase,
-    stopAttackCooldownBase: SIM_CONFIG.stopAttackCooldownBase,
+    stopAttackCooldownBase: [3.8, 3.3, 3.0, 2.3],
     farmCleanWindowBonus: 0.0,
     farmPawIntervalMult: 1.0,
     slideDurationBonus: 0.02,
@@ -287,7 +305,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     decoyRechargeSeconds: SIM_CONFIG.decoyRechargeSeconds,
     sprintEnabled: true,
     sprintDuration: 1.15,
-    sprintCooldown: 12.0,
+    sprintCooldown: 13.0,
     sprintSpeedMult: 1.22,
     sprintLeashBoost: 0.06,
     sprintPhaseProgressMult: 1.0,
