@@ -423,9 +423,6 @@ export class ValleyDresser {
     const lightSources: ValleyLightSource[] = [];
 
     for (const spec of bp.props) {
-      // Tall props in FRONT of the action (z > 0) swept across the screen and blinked the Cat and
-      // Sigga out of view as they scrolled past, so only low foreground dressing stays.
-      if (spec.z > 0.5 && spec.h >= 3) continue;
       const tex = this.assets.valley[spec.asset];
       const sinkY = spec.sinkY ?? 0.12;
 
