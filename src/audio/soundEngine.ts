@@ -38,6 +38,7 @@ export class SoundEngine {
   private heartAccum = 0;
   private lastPhase = '';
   private stepFlip = 0;
+  private silentEl: HTMLAudioElement | null = null;
 
   private get sfx(): AudioNode {
     return this.sfxBus ?? this.masterGain!;
@@ -54,8 +55,40 @@ export class SoundEngine {
     return this.muted;
   }
 
+  public status(): string {
+    return this.ctx ? `${this.ctx.state}, ${this.buffers.size} sounds loaded` : 'not started (tap anywhere)';
+  }
+
+  public isRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  /** iPhone: route Web Audio to the media channel so the silent switch doesn't mute it. */
+  private unlockMediaChannel(): void {
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav.audioSession) nav.audioSession.type = 'playback';
+    } catch {
+      /* not supported */
+    }
+    if (this.silentEl) return;
+    // A looping silent <audio> element flips older iOS into the playback audio category.
+    const wav = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAA=';
+    const el = document.createElement('audio');
+    el.src = wav;
+    el.loop = true;
+    el.setAttribute('playsinline', '');
+    el.volume = 0.01;
+    this.silentEl = el;
+    void el.play().catch(() => {
+      this.silentEl = null;
+    });
+  }
+
   public unlock(): void {
     if (typeof window === 'undefined') return;
+    if (this.ctx?.state === 'running') return;
+    this.unlockMediaChannel();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -95,7 +128,17 @@ export class SoundEngine {
         else void this.ctx.resume();
       });
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
+      // A one-sample silent buffer inside the gesture fully unlocks older iOS.
+      try {
+        const b = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = b;
+        src.connect(this.ctx.destination);
+        src.start(0);
+      } catch {
+        /* ignore */
+      }
       this.ctx.resume().catch(() => {});
     }
   }

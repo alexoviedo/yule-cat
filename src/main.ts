@@ -54,8 +54,11 @@ function bootstrap(): void {
   const unlockAudioOnce = () => {
     sound.unlock();
   };
-  window.addEventListener('pointerdown', unlockAudioOnce, { once: false });
-  window.addEventListener('keydown', unlockAudioOnce, { once: false });
+  // iOS only accepts touchend / click as audio-unlocking gestures (pointerdown is not enough),
+  // so keep trying on every kind of gesture until the context is really running.
+  for (const t of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(t, unlockAudioOnce, { capture: true, passive: true });
+  }
 
   const startRun = (
     startStop = 1,

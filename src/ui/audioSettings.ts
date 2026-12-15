@@ -23,11 +23,13 @@ export function installAudioSettings(sound: SoundEngine): void {
     <div class="audio-card" data-scroll>
       <h3>Sound</h3>
       ${rows.map(([k, label]) => `<label>${label}<input type="range" min="0" max="100" data-vol="${k}" /></label>`).join('')}
+      <p class="audio-status" style="margin:0;font-size:.75rem;opacity:.7"></p>
       <button type="button" class="btn btn-primary" data-close>Done</button>
     </div>`;
   document.body.appendChild(modal);
 
   const sync = () => {
+    modal.querySelector('.audio-status')!.textContent = 'Audio: ' + sound.status();
     const v = sound.getVolumes();
     modal.querySelectorAll<HTMLInputElement>('input[data-vol]').forEach((el) => {
       el.value = String(Math.round(v[el.dataset.vol as 'master'] * 100));
