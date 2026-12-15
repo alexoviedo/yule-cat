@@ -16,8 +16,9 @@ import {
   SIM_CONFIG
 } from '../game/config';
 import { getUpgradeCost } from '../storage';
-import { cap, controlsWhisper, getDevice } from '../device';
+import { cap, controlsWhisper, getDevice, keyFor } from '../device';
 import { bindHoldDelegate, fullscreenSupported, toggleFullscreen } from '../mobile';
+import { settings } from '../settings';
 
 export interface UICallbacks {
   onStartRun: () => void;
@@ -31,6 +32,7 @@ export interface UICallbacks {
   onTouchJump: (held: boolean) => void;
   onTouchSlide: (held: boolean) => void;
   onTouchDecoy: () => void;
+  onTouchSprint: () => void;
   onTouchQuickKnit: (held: boolean) => void;
   onFarmKnitTap: () => void;
   onFarmDoorSlam: () => void;
@@ -164,11 +166,15 @@ export class UIManager {
         this.toast = { text: 'Gate slammed — Cat delayed!', tone: 'ice', timer: 1.2 };
       } else if (ev.type === 'decoy_distract') {
         this.toast = { text: 'Cat distracted by decoy!', tone: 'gold', timer: 1.25 };
+      } else if (ev.type === 'sprint') {
+        this.toast = { text: 'Warmth Surge! Pulling ahead!', tone: 'gold', timer: 1.0 };
       } else if (ev.type === 'quick_knit_done') {
         this.toast = { text: 'Quick-knitted a Pompom decoy!', tone: 'gold', timer: 1.25 };
       }
     }
   }
+
+  private lastKnitUpgradeLevel = 0;
 
   public render(
     snapshot: SimulationSnapshot,
@@ -177,10 +183,13 @@ export class UIManager {
     difficulty: Difficulty = 'classic',
     caughtMenuReady = false
   ): void {
+    this.lastKnitUpgradeLevel = save.upgrades.knit_rhythm;
     const key =
       this.computeStructureKey(snapshot, save, autopilotEnabled, difficulty, caughtMenuReady) +
       '|' +
-      getDevice();
+      getDevice() +
+      '|' +
+      settings.actionPrompts;
     if (key !== this.lastStructureKey) {
       this.lastStructureKey = key;
       this.rebuildDOM(snapshot, save, autopilotEnabled, difficulty, caughtMenuReady);
@@ -368,18 +377,21 @@ export class UIManager {
           ${drawerHtml}
 
           <div class="hub-dock">
-            <div class="hub-equipped-bar">
-              ${wornChips}
-              <button id="btn-toggle-ledger" class="btn btn-small interactive">
-                ${this.hubDrawerOpen ? 'Hide Gear ▾' : 'Wardrobe & Loom ▴'}
-              </button>
-              <div class="difficulty-picker" role="group" aria-label="Difficulty">
-                ${diffButtons}
+            <div class="hub-left-stack">
+              <div class="hub-equipped-bar">
+                ${wornChips}
+                <button id="btn-toggle-ledger" class="btn btn-small interactive">
+                  ${this.hubDrawerOpen ? 'Hide Gear ▾' : 'Wardrobe & Loom ▴'}
+                </button>
+                <div class="difficulty-picker" role="group" aria-label="Difficulty">
+                  ${diffButtons}
+                </div>
               </div>
+              <div class="difficulty-caption">${DIFFICULTY_CONFIGS[difficulty].description}</div>
             </div>
 
             <div class="hub-cta-wrap">
-              <div class="controls-whisper">${controlsWhisper()}</div>
+              <div class="controls-whisper">${controlsWhisper(getDevice(), DIFFICULTY_CONFIGS[difficulty].sprintEnabled)}</div>
               <button id="btn-start-run" class="btn btn-primary interactive">
                 Step Into the Snow
               </button>
@@ -524,6 +536,8 @@ export class UIManager {
         : '';
 
     const decoyName = s.boons.includes('bjugnakraekir') ? 'Sausage' : 'Pompom';
+    const diffCfg = DIFFICULTY_CONFIGS[s.difficulty];
+    const sprintEnabled = diffCfg.sprintEnabled;
 
     // ONLY show Attack Callouts during active chases (Road / Midnight — NEVER frozen over Farm!)
     let attackCueHtml = '';
@@ -533,18 +547,18 @@ export class UIManager {
       (s.cat.attack.stage === 'telegraph' || s.cat.attack.stage === 'active')
     ) {
       const cues: Record<string, { tell: string; key: string; action: string; sym: string }> = {
-        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'JUMP', sym: '↑' },
-        bite: { tell: 'Jaws snap crimson — Bite', key: cap('slide'), action: 'SLIDE', sym: '↓' },
+        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'Wait... get ready to JUMP', sym: '↑' },
+        bite: { tell: 'Jaws snap crimson — Bite', key: cap('slide'), action: 'Wait... get ready to SLIDE', sym: '↓' },
         pounce: {
           tell: 'Violet shadow crouches — Pounce',
           key: '',
-          action: 'KEEP RUNNING',
+          action: 'KEEP RUNNING!',
           sym: '⊘'
         },
         gust: {
           tell: 'Ice-blue winter gale — Gust',
           key: s.garments.includes('scarf') ? '' : cap('brace'),
-          action: s.garments.includes('scarf') ? 'SCARF GLIDE' : 'HOLD SLIDE',
+          action: s.garments.includes('scarf') ? 'SCARF GLIDE!' : 'HOLD SLIDE NOW!',
           sym: '🛡'
         }
       };
@@ -560,12 +574,32 @@ export class UIManager {
           <div class="callout-action">
             <span class="callout-symbol">${c.sym}</span>
             ${c.key}
-            <span>${c.action}</span>
+            <span id="attack-action-text">${c.action}</span>
+          </div>
+          <div class="attack-timing-track">
+            <div id="attack-now-zone" class="attack-now-zone"></div>
+            <div id="attack-timer-fill" class="attack-timer-fill"></div>
           </div>
           ${hintLine}
         </div>
       `;
     }
+
+    const obstacleCueHtml =
+      s.phase === 'road' || s.phase === 'midnight'
+        ? `
+        <div id="obstacle-cue" class="obstacle-cue hidden">
+          <div class="obstacle-cue-row">
+            <span id="obstacle-cue-sym" class="obstacle-cue-sym">↑</span>
+            <span id="obstacle-cue-text"></span>
+          </div>
+          <div class="obstacle-cue-track">
+            <div class="obstacle-cue-now-zone"></div>
+            <div id="obstacle-cue-fill" class="obstacle-cue-fill"></div>
+          </div>
+        </div>
+      `
+        : '';
 
     // Chapter Interstitial (non-obscuring upper-sky title card on Road/Midnight arrival)
     let bannerHtml = '';
@@ -593,6 +627,25 @@ export class UIManager {
 
     const farmName = FARM_STOPS[Math.min(2, Math.max(0, s.stopIndex - 1))].farmName;
     const keyHintVisible = s.phase === 'road' && s.totalRunTime < 7.0;
+    const rightPadHtml = sprintEnabled
+      ? `
+          <div class="touch-pad touch-pad-right">
+            <button id="t-decoy" class="touch-btn primary interactive">${decoyName.toUpperCase()} (${s.decoys})</button>
+            <div class="touch-col">
+              <button id="t-sprint" class="touch-btn sprint-btn interactive">
+                <span id="t-sprint-label">SURGE</span>
+                <span class="touch-cd-track"><span id="t-sprint-cd" class="touch-cd-fill"></span></span>
+              </button>
+              <button id="t-qknit" data-hold="knit" class="touch-btn interactive">KNIT</button>
+            </div>
+          </div>
+        `
+      : `
+          <div class="touch-pad">
+            <button id="t-decoy" class="touch-btn primary interactive">${decoyName.toUpperCase()} (${s.decoys})</button>
+            <button id="t-qknit" data-hold="knit" class="touch-btn interactive">KNIT</button>
+          </div>
+        `;
     const bottomRoadHtml =
       s.phase === 'road' || s.phase === 'midnight'
         ? `
@@ -603,8 +656,19 @@ export class UIManager {
           </div>
           <div class="road-footer-stack">
             ${
+              sprintEnabled
+                ? `
+              <div id="sprint-hud-pill" class="sprint-hud-pill">
+                ${cap('sprint')}
+                <span id="sprint-hud-label">Surge Ready</span>
+                <span class="sprint-hud-track"><span id="sprint-hud-fill" class="sprint-hud-fill"></span></span>
+              </div>
+            `
+                : ''
+            }
+            ${
               keyHintVisible
-                ? `<div class="road-key-whisper">${controlsWhisper()}</div>`
+                ? `<div class="road-key-whisper">${controlsWhisper(getDevice(), sprintEnabled)}</div>`
                 : ''
             }
             <div class="road-thread-wrap">
@@ -616,10 +680,7 @@ export class UIManager {
               </div>
             </div>
           </div>
-          <div class="touch-pad">
-            <button id="t-decoy" class="touch-btn primary interactive">${decoyName.toUpperCase()} (${s.decoys})</button>
-            <button id="t-qknit" data-hold="knit" class="touch-btn interactive">KNIT</button>
-          </div>
+          ${rightPadHtml}
         </div>
       `
         : '';
@@ -669,6 +730,7 @@ export class UIManager {
         ${farmSkyHtml}
         ${bannerHtml}
         ${attackCueHtml}
+        ${obstacleCueHtml}
         ${toastHtml}
         ${farmBottomHtml}
       </div>
@@ -695,6 +757,10 @@ export class UIManager {
     this.root.querySelector('#t-decoy')?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.callbacks.onTouchDecoy();
+    });
+    this.root.querySelector('#t-sprint')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.callbacks.onTouchSprint();
     });
 
     // Farm beat controls
@@ -783,6 +849,7 @@ export class UIManager {
     const f = s.farm!;
     const canKnit = f.knittingActive || s.wool >= SIM_CONFIG.farmKnitWoolCost;
     const decoyName = s.boons.includes('bjugnakraekir') ? 'Sausage' : 'Pompom';
+    const actionHint = settings.actionPrompts && (s.difficulty === 'cozy' || s.stopIndex === 1);
 
     const feedbackText = f.childSaved
       ? f.savedMethod === 'knitted_fine'
@@ -797,7 +864,9 @@ export class UIManager {
           : f.knittingActive
             ? 'Tap on the golden beat!'
             : canKnit
-              ? `Knit (${SIM_CONFIG.farmKnitWoolCost}✦) or gift worn`
+              ? actionHint
+                ? `Tap KNIT (${SIM_CONFIG.farmKnitWoolCost}✦) when gold ring meets rim`
+                : `Knit (${SIM_CONFIG.farmKnitWoolCost}✦) or gift worn`
               : 'Gift a garment or flee!';
 
     const giveButtons = s.garments
@@ -817,7 +886,7 @@ export class UIManager {
         <div class="farm-knit-cluster">
           <button id="btn-knit-ring" class="rhythm-ring interactive" ${canKnit && !f.childSaved ? '' : 'disabled'}>
             <div id="rhythm-ring-pulse" class="rhythm-ring-pulse"></div>
-            <span class="rhythm-ring-label">${f.knittingActive ? 'STITCH' : `KNIT<br/>${SIM_CONFIG.farmKnitWoolCost}✦`}</span>
+            <span id="rhythm-ring-label" class="rhythm-ring-label">${f.knittingActive ? 'STITCH' : `KNIT<br/>${SIM_CONFIG.farmKnitWoolCost}✦`}</span>
           </button>
           <div class="farm-progress-col">
             <div class="knit-feedback">${feedbackText}</div>
@@ -953,19 +1022,225 @@ export class UIManager {
       legFill.style.width = `${pct}%`;
     }
 
+    const tJump = this.root.querySelector<HTMLElement>('#t-jump');
+    const tSlide = this.root.querySelector<HTMLElement>('#t-slide');
+    tJump?.classList.remove('cue-now');
+    tSlide?.classList.remove('cue-now');
+
+    const diffCfg = DIFFICULTY_CONFIGS[s.difficulty];
+    if ((s.phase === 'road' || s.phase === 'midnight') && diffCfg.sprintEnabled) {
+      const p = s.player;
+      const surging = p.sprintTimer > 0;
+      const cooling = !surging && p.sprintCooldown > 0;
+      const pct = surging
+        ? Math.round((p.sprintTimer / Math.max(0.1, diffCfg.sprintDuration)) * 100)
+        : cooling
+          ? Math.round((1 - p.sprintCooldown / Math.max(0.1, diffCfg.sprintCooldown)) * 100)
+          : 100;
+      const recommendSurge = !surging && !cooling && s.cat.leash < 0.48 && settings.actionPrompts;
+
+      const tSprint = this.root.querySelector<HTMLElement>('#t-sprint');
+      if (tSprint) {
+        tSprint.classList.toggle('surging', surging);
+        tSprint.classList.toggle('cooling', cooling);
+        tSprint.classList.toggle('cue-now', recommendSurge);
+      }
+      const tSprintLbl = this.root.querySelector<HTMLElement>('#t-sprint-label');
+      if (tSprintLbl) {
+        tSprintLbl.textContent = surging
+          ? 'SURGING!'
+          : cooling
+            ? `${Math.ceil(p.sprintCooldown)}s`
+            : 'SURGE';
+      }
+      const tSprintCd = this.root.querySelector<HTMLElement>('#t-sprint-cd');
+      if (tSprintCd) tSprintCd.style.width = `${pct}%`;
+
+      const pill = this.root.querySelector<HTMLElement>('#sprint-hud-pill');
+      if (pill) {
+        pill.classList.toggle('surging', surging);
+        pill.classList.toggle('cooling', cooling);
+        pill.classList.toggle('cue-now', recommendSurge);
+      }
+      const pillLbl = this.root.querySelector<HTMLElement>('#sprint-hud-label');
+      if (pillLbl) {
+        pillLbl.textContent = surging
+          ? 'Surging!'
+          : cooling
+            ? `Surge ${Math.ceil(p.sprintCooldown)}s`
+            : 'Surge Ready';
+      }
+      const pillFill = this.root.querySelector<HTMLElement>('#sprint-hud-fill');
+      if (pillFill) pillFill.style.width = `${pct}%`;
+    }
+
+    const atk = s.cat.attack;
+    const hasAttackCue =
+      (s.phase === 'road' || s.phase === 'midnight') &&
+      atk.type !== null &&
+      (atk.stage === 'telegraph' || atk.stage === 'active');
+    const callout = this.root.querySelector<HTMLElement>('.attack-callout');
+
+    if (hasAttackCue && atk.type && callout) {
+      const actionWindow =
+        atk.type === 'swipe' ? 0.65 : atk.type === 'bite' ? 0.72 : Infinity;
+      const inNow =
+        atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer <= actionWindow);
+      const progress =
+        atk.stage === 'active'
+          ? 1
+          : 1 - Math.max(0, atk.timer / Math.max(0.01, atk.telegraphDuration));
+      const nowZonePct =
+        atk.type === 'swipe' || atk.type === 'bite'
+          ? Math.min(62, Math.max(24, Math.round((actionWindow / Math.max(0.5, atk.telegraphDuration)) * 100)))
+          : 100;
+
+      callout.classList.toggle('act-now', inNow);
+      const zoneEl = this.root.querySelector<HTMLElement>('#attack-now-zone');
+      if (zoneEl) zoneEl.style.width = `${nowZonePct}%`;
+      const fillEl = this.root.querySelector<HTMLElement>('#attack-timer-fill');
+      if (fillEl) fillEl.style.width = `${Math.min(100, Math.round(progress * 100))}%`;
+
+      const txtEl = this.root.querySelector<HTMLElement>('#attack-action-text');
+      if (txtEl) {
+        if (atk.type === 'swipe') {
+          txtEl.textContent = inNow ? 'JUMP NOW!' : 'Wait... get ready to JUMP';
+        } else if (atk.type === 'bite') {
+          txtEl.textContent = inNow ? 'SLIDE NOW!' : 'Wait... get ready to SLIDE';
+        } else if (atk.type === 'gust') {
+          txtEl.textContent = s.garments.includes('scarf') ? 'SCARF GLIDE!' : 'HOLD SLIDE NOW!';
+        } else {
+          txtEl.textContent = 'KEEP RUNNING!';
+        }
+      }
+
+      if (inNow) {
+        if (atk.type === 'swipe') tJump?.classList.add('cue-now');
+        else if (atk.type === 'bite') tSlide?.classList.add('cue-now');
+        else if (atk.type === 'gust' && !s.garments.includes('scarf')) tSlide?.classList.add('cue-now');
+      }
+    }
+
+    const obsCueEl = this.root.querySelector<HTMLElement>('#obstacle-cue');
+    const showObstacleCues =
+      (s.phase === 'road' || s.phase === 'midnight') &&
+      !hasAttackCue &&
+      settings.actionPrompts &&
+      (s.difficulty === 'cozy' ||
+        (s.difficulty === 'classic' &&
+          (s.stopIndex === 1 || s.adaptiveHelpActive || (s.phase === 'midnight' && s.phaseTimer < 16))));
+
+    if (obsCueEl) {
+      let shownObs = false;
+      if (showObstacleCues) {
+        const upcoming = s.obstacles.find(
+          (o) =>
+            !o.triggered &&
+            (o.kind === 'fence' || o.kind === 'eaves' || o.kind === 'snow_drift') &&
+            o.x + o.width * 0.5 - s.player.x > -0.25 &&
+            o.x - o.width * 0.5 - s.player.x < 22
+        );
+        if (upcoming) {
+          const frontDist = upcoming.x - upcoming.width * 0.5 - s.player.x;
+          const tti = frontDist / Math.max(4, s.player.speed);
+          if (tti <= 1.35) {
+            shownObs = true;
+            const needsSlide =
+              upcoming.kind === 'eaves' ||
+              (upcoming.kind === 'snow_drift' && s.garments.includes('socks'));
+            const actNow = needsSlide
+              ? tti <= 0.65 && !s.player.sliding
+              : tti <= 0.58 && tti >= -0.05 && (s.player.grounded || s.player.onRoof);
+            const dev = getDevice();
+            const keyStr = dev === 'touch' ? '' : ` (${keyFor(needsSlide ? 'slide' : 'jump', dev)})`;
+            const symEl = this.root.querySelector<HTMLElement>('#obstacle-cue-sym');
+            const textEl = this.root.querySelector<HTMLElement>('#obstacle-cue-text');
+            const fillEl = this.root.querySelector<HTMLElement>('#obstacle-cue-fill');
+            if (symEl) symEl.textContent = needsSlide ? '↓' : '↑';
+            if (textEl) {
+              if (actNow) {
+                textEl.textContent = `${needsSlide ? 'SLIDE NOW!' : 'JUMP NOW!'}${keyStr}`;
+              } else if (needsSlide) {
+                textEl.textContent =
+                  upcoming.kind === 'eaves'
+                    ? 'Low eaves ahead — get ready to SLIDE'
+                    : 'Snowdrift — get ready to SLIDE';
+              } else {
+                textEl.textContent =
+                  upcoming.kind === 'fence'
+                    ? 'Fence ahead — get ready to JUMP'
+                    : 'Snowdrift ahead — get ready to JUMP';
+              }
+            }
+            if (fillEl) {
+              const fillPct = Math.max(0, Math.min(100, Math.round((1 - Math.max(0, tti) / 1.35) * 100)));
+              fillEl.style.width = `${fillPct}%`;
+            }
+            obsCueEl.classList.toggle('now', actNow);
+            obsCueEl.classList.remove('hidden');
+            if (actNow) {
+              if (needsSlide) tSlide?.classList.add('cue-now');
+              else tJump?.classList.add('cue-now');
+            }
+          }
+        }
+      }
+      if (!shownObs) {
+        obsCueEl.classList.add('hidden');
+        obsCueEl.classList.remove('now');
+      }
+    }
+
     // Sync wooden-needle rhythm ring 1:1 with clean-beat target (beatPhase = 1.0 / 0.0)
     if (s.phase === 'farm' && s.farm) {
+      const f = s.farm;
+      const cleanWindow =
+        0.2 +
+        this.lastKnitUpgradeLevel * 0.04 +
+        diffCfg.farmCleanWindowBonus +
+        (s.adaptiveHelpActive ? SIM_CONFIG.adaptiveHelpFarmWindowBonus : 0);
+      const dist = Math.min(f.beatPhase, 1 - f.beatPhase);
+      const inCleanBeat = dist <= cleanWindow && !f.childSaved;
       const pulse = this.root.querySelector<HTMLElement>('#rhythm-ring-pulse');
       if (pulse) {
-        const scale = 1.55 - s.farm.beatPhase * 0.55;
-        const dist = Math.min(s.farm.beatPhase, 1 - s.farm.beatPhase);
+        const scale = 1.55 - f.beatPhase * 0.55;
         pulse.style.transform = `scale(${scale.toFixed(3)})`;
         pulse.style.opacity = `${Math.max(0.28, 1 - dist * 1.25).toFixed(2)}`;
-        pulse.style.borderColor = dist < 0.2 ? '#fff6b0' : '#f2a93b';
+        pulse.style.borderColor = dist <= cleanWindow ? '#fff6b0' : '#f2a93b';
+      }
+      const knitRing = this.root.querySelector<HTMLElement>('#btn-knit-ring');
+      if (knitRing) {
+        const canStartOrContinue = f.knittingActive || s.wool >= SIM_CONFIG.farmKnitWoolCost;
+        knitRing.classList.toggle('cue-now', inCleanBeat && canStartOrContinue);
+      }
+      const ringLbl = this.root.querySelector<HTMLElement>('#rhythm-ring-label');
+      if (ringLbl && f.knittingActive && !f.childSaved) {
+        ringLbl.textContent = inCleanBeat ? 'TAP!' : 'STITCH';
+      }
+      const showFarmPrompts =
+        settings.actionPrompts && (s.difficulty === 'cozy' || s.stopIndex === 1);
+      const doorBtn = this.root.querySelector<HTMLElement>('#btn-farm-door');
+      if (doorBtn) {
+        doorBtn.classList.toggle(
+          'cue-now',
+          showFarmPrompts && !f.childSaved && f.catStallTimer <= 0 && !f.doorSlamUsed && f.pawPrints >= 4
+        );
+      }
+      const decoyBtn = this.root.querySelector<HTMLElement>('#btn-farm-decoy');
+      if (decoyBtn) {
+        decoyBtn.classList.toggle(
+          'cue-now',
+          showFarmPrompts &&
+            !f.childSaved &&
+            f.catStallTimer <= 0 &&
+            f.doorSlamUsed &&
+            s.decoys > 0 &&
+            f.pawPrints >= 5
+        );
       }
       const stitchFill = this.root.querySelector<HTMLElement>('#stitch-bar-fill');
       if (stitchFill) {
-        const pct = Math.min(100, Math.round((s.farm.stitchProgress / s.farm.stitchTarget) * 100));
+        const pct = Math.min(100, Math.round((f.stitchProgress / f.stitchTarget) * 100));
         stitchFill.style.width = `${pct}%`;
       }
     }

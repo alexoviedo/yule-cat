@@ -79,6 +79,7 @@ export interface InputFrame {
   slideHeld: boolean;
   slidePressed: boolean;
   decoyPressed: boolean;
+  sprintPressed: boolean;
   quickKnitHeld: boolean;
   knitTapPressed: boolean;
   farmDoorPressed: boolean;
@@ -171,6 +172,7 @@ export interface SimEvent {
     | 'wool'
     | 'decoy_throw'
     | 'decoy_distract'
+    | 'sprint'
     | 'door_slam'
     | 'quick_knit_done'
     | 'cat_telegraph'
@@ -206,6 +208,9 @@ export interface PlayerState {
   bracing: boolean;
   gliding: boolean;
   climbingTimer: number;
+  sprintTimer: number;
+  sprintCooldown: number;
+  sprintMaxCooldown: number;
   quickKnitProgress: number; // 0..1
   quickKnitting: boolean;
   invulnTimer: number;

@@ -175,7 +175,7 @@ export function updateCatAI(
 
     if (!atk.resolved) {
       const outcome = evaluateAttackResolution(atk.type!, player, hasStufur, hasScarf, rng);
-      const hitWindowThreshold = Math.max(0, atk.activeDuration - 0.06);
+      const hitWindowThreshold = Math.max(0, atk.activeDuration - diffCfg.attackActiveGrace);
       const dodgeReady =
         atk.type !== 'gust' || hasScarf || atk.timer < atk.activeDuration * 0.72;
       if (outcome === 'invuln') {
@@ -286,9 +286,11 @@ function evaluateAttackResolution(
   if (player.invulnTimer > 0) return 'invuln';
 
   if (type === 'swipe') {
-    // Low sweeping claw — Jump to dodge (Stúfur lowers required jump height!)
+    // Low sweeping claw — Jump to dodge (Stúfur lowers required jump height; rising takeoff clears cleanly!)
     const safeHeight = hasStufur ? 0.52 : 0.85;
-    if (player.y >= safeHeight || player.onRoof) return 'dodged';
+    if (player.y >= safeHeight || player.onRoof || (!player.grounded && player.vy > 5.0 && player.y >= 0.35)) {
+      return 'dodged';
+    }
     return 'hit';
   }
 

@@ -239,6 +239,7 @@ function bootstrap(): void {
     onTouchJump: (held: boolean) => input.setTouchJumpHeld(held),
     onTouchSlide: (held: boolean) => input.setTouchSlideHeld(held),
     onTouchDecoy: () => input.triggerDecoy(),
+    onTouchSprint: () => input.triggerSprint(),
     onTouchQuickKnit: (held: boolean) => input.setTouchQuickKnitHeld(held),
     onFarmKnitTap: () => input.triggerKnitTap(),
     onFarmDoorSlam: () => input.triggerFarmDoor(),
@@ -420,6 +421,10 @@ function bootstrap(): void {
         );
       } else if (ev.type === 'dodge_clean') {
         scene.kickAurora(0.75);
+      } else if (ev.type === 'sprint') {
+        vibrate(14);
+        scene.triggerVisualFlash(0.18, 0xffd878);
+        scene.spawnSnowBurst(snapshot.player.x + 0.3, 0.25, 0.1, 14, 4.2, 2.8);
       } else if (ev.type === 'cat_strike') {
         scene.triggerImpact(0.45, 0xffa040, 0);
         scene.addCameraShake(0.28);

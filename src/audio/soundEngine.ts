@@ -497,6 +497,12 @@ export class SoundEngine {
           this.playTone(210, 320, 0.18, 'sine', 0.15);
           this.play('growl3', { vol: 0.35, rate: 1.3 });
           break;
+        case 'sprint':
+          if (!this.play('swish3', { vol: 0.65, rate: 1.35 })) {
+            this.playTone(330, 660, 0.16, 'triangle', 0.14);
+          }
+          this.playScheduledNote(659.25, 0.04, 0.18, 'sine', 0.07);
+          break;
         case 'door_slam':
           if (!this.play(this.pick('door', 3), { vol: 1, rate: 0.85 })) this.playDoorSlam();
           this.play('thud', { vol: 0.9, rate: 0.7, lowpass: 600 });

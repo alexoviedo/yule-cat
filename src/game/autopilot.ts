@@ -18,6 +18,8 @@ export interface AutopilotProfile {
   knitRhythmAccuracy: number;
   /** Leash threshold under which the bot throws an emergency decoy */
   decoyLeashThreshold: number;
+  /** Leash threshold under which the bot activates Warmth Surge sprint */
+  sprintLeashThreshold: number;
   /** Whether the bot throws proactive decoys whenever at 1 Warmth Heart */
   proactiveHeartDecoy: boolean;
 }
@@ -31,6 +33,7 @@ export const HUMAN_LIKE_PROFILE: AutopilotProfile = {
   lateJumpRate: 0.16,
   knitRhythmAccuracy: 0.76,
   decoyLeashThreshold: 0.26,
+  sprintLeashThreshold: 0.50,
   proactiveHeartDecoy: false
 };
 
@@ -43,6 +46,7 @@ export const PERFECT_PROFILE: AutopilotProfile = {
   lateJumpRate: 0.0,
   knitRhythmAccuracy: 0.98,
   decoyLeashThreshold: 0.42,
+  sprintLeashThreshold: 0.62,
   proactiveHeartDecoy: true
 };
 
@@ -55,6 +59,7 @@ export const DEFAULT_AUTOPILOT_PROFILE: AutopilotProfile = {
   lateJumpRate: 0.04,
   knitRhythmAccuracy: 0.88,
   decoyLeashThreshold: 0.38,
+  sprintLeashThreshold: 0.55,
   proactiveHeartDecoy: true
 };
 
@@ -114,6 +119,7 @@ export class AutopilotBot {
       slideHeld: false,
       slidePressed: false,
       decoyPressed: false,
+      sprintPressed: false,
       quickKnitHeld: false,
       knitTapPressed: false,
       farmDoorPressed: false,
@@ -152,6 +158,16 @@ export class AutopilotBot {
       cat.distractedTimer <= 0
     ) {
       frame.decoyPressed = true;
+    }
+
+    // 1b. Warmth Surge sprint when Cat creeps close or after recovering from a stumble
+    if (
+      p.sprintCooldown <= 0 &&
+      p.sprintTimer <= 0 &&
+      (cat.leash < this.profile.sprintLeashThreshold || p.stumbleTimer > 0.1) &&
+      cat.distractedTimer <= 0
+    ) {
+      frame.sprintPressed = true;
     }
 
     // 2. React to telegraphed Yule Cat attacks

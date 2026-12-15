@@ -215,6 +215,7 @@ export interface DifficultyConfig {
   id: Difficulty;
   label: string;
   description: string;
+  maxHearts: number;
   roadSpeedMult: number;
   stopTargetLeash: readonly [number, number, number, number];
   cleanDodgeLeashRelief: number;
@@ -225,6 +226,15 @@ export interface DifficultyConfig {
   stopAttackCooldownBase: readonly [number, number, number, number];
   farmCleanWindowBonus: number;
   farmPawIntervalMult: number;
+  slideDurationBonus: number;
+  attackActiveGrace: number;
+  decoyRechargeSeconds: number;
+  sprintEnabled: boolean;
+  sprintDuration: number;
+  sprintCooldown: number;
+  sprintSpeedMult: number;
+  sprintLeashBoost: number;
+  sprintPhaseProgressMult: number;
   maxRetries: number;
   farmHeartRefill: 'full' | 1;
 }
@@ -233,24 +243,35 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
   cozy: {
     id: 'cozy',
     label: 'Cozy',
-    description: 'Slower road, +0.3s warnings, wider knit timing, full heart refills, unlimited retries.',
-    roadSpeedMult: 0.90,
-    stopTargetLeash: [0.85, 0.76, 0.68, 0.58],
-    cleanDodgeLeashRelief: 0.10,
-    catAttackLeashHit: 0.14,
-    gustUnbracedLeashHit: 0.11,
-    obstacleLeashHit: 0.08,
-    stopTelegraphBase: [1.50, 1.40, 1.30, 1.20],
-    stopAttackCooldownBase: [5.4, 4.7, 4.2, 3.6],
-    farmCleanWindowBonus: 0.10,
-    farmPawIntervalMult: 1.20,
+    description: 'Relaxed pace, 4 Warmth Hearts, timing cues, Warmth Surge boost, and unlimited retries.',
+    maxHearts: 4,
+    roadSpeedMult: 0.76,
+    stopTargetLeash: [0.88, 0.82, 0.76, 0.68],
+    cleanDodgeLeashRelief: 0.12,
+    catAttackLeashHit: 0.10,
+    gustUnbracedLeashHit: 0.08,
+    obstacleLeashHit: 0.05,
+    stopTelegraphBase: [1.55, 1.45, 1.35, 1.25],
+    stopAttackCooldownBase: [6.8, 6.0, 5.4, 4.8],
+    farmCleanWindowBonus: 0.16,
+    farmPawIntervalMult: 1.45,
+    slideDurationBonus: 0.12,
+    attackActiveGrace: 0.14,
+    decoyRechargeSeconds: 12.0,
+    sprintEnabled: true,
+    sprintDuration: 1.35,
+    sprintCooldown: 6.5,
+    sprintSpeedMult: 1.22,
+    sprintLeashBoost: 0.16,
+    sprintPhaseProgressMult: 1.35,
     maxRetries: Infinity,
     farmHeartRefill: 'full'
   },
   classic: {
     id: 'classic',
     label: 'Classic',
-    description: 'Fair picture-book chase with 3 Warmth Hearts, full farm refills, and 2 stop retries.',
+    description: 'Fair picture-book chase with 3 Warmth Hearts, Warmth Surge boost, and 2 stop retries.',
+    maxHearts: 3,
     roadSpeedMult: 1.0,
     stopTargetLeash: SIM_CONFIG.stopTargetLeash,
     cleanDodgeLeashRelief: SIM_CONFIG.cleanDodgeLeashRelief,
@@ -261,13 +282,23 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     stopAttackCooldownBase: SIM_CONFIG.stopAttackCooldownBase,
     farmCleanWindowBonus: 0.0,
     farmPawIntervalMult: 1.0,
+    slideDurationBonus: 0.02,
+    attackActiveGrace: 0.06,
+    decoyRechargeSeconds: SIM_CONFIG.decoyRechargeSeconds,
+    sprintEnabled: true,
+    sprintDuration: 1.15,
+    sprintCooldown: 12.0,
+    sprintSpeedMult: 1.22,
+    sprintLeashBoost: 0.06,
+    sprintPhaseProgressMult: 1.0,
     maxRetries: 2,
     farmHeartRefill: 'full'
   },
   hard: {
     id: 'hard',
     label: 'Hard',
-    description: 'Fierce winter hunt: tighter warnings, no stop retries, and 1 heart restored per farm.',
+    description: 'Fierce winter hunt: tighter warnings, no Surge boost, no stop retries, 1 heart per farm.',
+    maxHearts: 3,
     roadSpeedMult: 1.02,
     stopTargetLeash: [0.74, 0.62, 0.52, 0.42],
     cleanDodgeLeashRelief: 0.06,
@@ -278,6 +309,15 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     stopAttackCooldownBase: [4.30, 3.70, 3.30, 2.52],
     farmCleanWindowBonus: 0.0,
     farmPawIntervalMult: 0.95,
+    slideDurationBonus: 0,
+    attackActiveGrace: 0.06,
+    decoyRechargeSeconds: SIM_CONFIG.decoyRechargeSeconds,
+    sprintEnabled: false,
+    sprintDuration: 0,
+    sprintCooldown: 0,
+    sprintSpeedMult: 1.0,
+    sprintLeashBoost: 0,
+    sprintPhaseProgressMult: 1.0,
     maxRetries: 0,
     farmHeartRefill: 1
   }
@@ -291,8 +331,8 @@ export const ATTACK_COLORS: Record<CatAttackType, number> = {
 };
 
 export const ATTACK_TUTORIAL_HINTS: Record<CatAttackType, string> = {
-  swipe: 'Low claw swipe — JUMP over it!',
-  bite: 'High snapping jaws — SLIDE underneath!',
-  gust: 'Freezing gale — HOLD SLIDE to brace!',
-  pounce: 'Shadow pounce — KEEP RUNNING, do not quick-knit!'
+  swipe: 'Low claw swipe — wait for JUMP NOW, then leap over it!',
+  bite: 'High snapping jaws — wait for SLIDE NOW, then duck under!',
+  gust: 'Freezing gale — HOLD SLIDE to brace against the wind!',
+  pounce: 'Shadow pounce — KEEP RUNNING! Do not slide or quick-knit.'
 };

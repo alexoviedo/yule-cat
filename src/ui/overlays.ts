@@ -31,11 +31,12 @@ export function createSettingsPanel(sound: SoundEngine) {
       <h4>Gameplay</h4>
       <label class="row">Difficulty
         <select data-difficulty>
-          <option value="cozy">Cozy (forgiving)</option>
-          <option value="classic">Classic (default)</option>
-          <option value="hard">Hard (no retries)</option>
+          <option value="cozy">Cozy (slower, 4 hearts, cues, Surge)</option>
+          <option value="classic">Classic (3 hearts, Surge, 2 retries)</option>
+          <option value="hard">Hard (fast, no Surge, no retries)</option>
         </select>
       </label>
+      ${toggle('actionPrompts', 'Action timing cues', 'Shows JUMP NOW / SLIDE NOW prompts for obstacles and farms')}
       <h4>Sound</h4>
       ${slider('master', 'Master')}${slider('music', 'Music')}${slider('sfx', 'Effects')}
       <h4>Comfort</h4>

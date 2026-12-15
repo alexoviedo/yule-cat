@@ -212,6 +212,12 @@ function main(): void {
       target: '>= 85%'
     },
     {
+      name: 'Human-Like Cozy Avg Retries',
+      pass: cozyHuman.avgRetriesUsed <= 0.30,
+      actual: `${cozyHuman.avgRetriesUsed.toFixed(2)}`,
+      target: '<= 0.30'
+    },
+    {
       name: 'Human-Like Classic Win Rate (Overall)',
       pass: classicHuman.winRate >= 50 && classicHuman.winRate <= 70,
       actual: `${classicHuman.winRate.toFixed(1)}%`,

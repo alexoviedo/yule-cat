@@ -12,6 +12,7 @@ export class InputManager {
   private queuedJump = false;
   private queuedSlide = false;
   private queuedDecoy = false;
+  private queuedSprint = false;
   private queuedKnitTap = false;
   private queuedFarmDoor = false;
   private queuedFlee = false;
@@ -60,6 +61,7 @@ export class InputManager {
       (e) => {
         if (!this.touchActive || e.touches.length === 0) return;
         const t = e.touches[0];
+        const dx = t.clientX - this.touchStartX;
         const dy = t.clientY - this.touchStartY;
         if (dy < -32) {
           this.queuedJump = true;
@@ -67,6 +69,9 @@ export class InputManager {
         } else if (dy > 32) {
           this.queuedSlide = true;
           this.touchSlideHeld = true;
+          this.touchActive = false;
+        } else if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          this.queuedSprint = true;
           this.touchActive = false;
         }
       },
@@ -106,6 +111,10 @@ export class InputManager {
 
   public triggerDecoy(): void {
     this.queuedDecoy = true;
+  }
+
+  public triggerSprint(): void {
+    this.queuedSprint = true;
   }
 
   public setTouchQuickKnitHeld(held: boolean): void {
@@ -164,6 +173,7 @@ export class InputManager {
       slideHeld,
       slidePressed: this.queuedSlide,
       decoyPressed: this.queuedDecoy,
+      sprintPressed: this.queuedSprint,
       quickKnitHeld,
       knitTapPressed: this.queuedKnitTap,
       farmDoorPressed: this.queuedFarmDoor,
@@ -175,6 +185,7 @@ export class InputManager {
     this.queuedJump = false;
     this.queuedSlide = false;
     this.queuedDecoy = false;
+    this.queuedSprint = false;
     this.queuedKnitTap = false;
     this.queuedFarmDoor = false;
     this.queuedFlee = false;
@@ -195,7 +206,7 @@ export class InputManager {
       Boolean(buttons[idx]) && !Boolean(this.prevGamepadButtons[idx]);
 
     // Xbox layout: 0=A (Jump/Knit), 1=B (Slide/Brace), 2=X (Decoy), 3=Y (Quick-Knit/Door),
-    // 4=LB (Give Garment 1 / Boon 1), 5=RB (Give Garment 2 / Boon 2), 14=Left, 15=Right
+    // 4=LB (Give Garment 1 / Boon 1), 5=RB (Surge / Give Garment 2 / Boon 2), 14=Left, 15=Right
     if (justPressed(0) || justPressed(12)) {
       this.queuedJump = true;
       this.queuedKnitTap = true;
@@ -214,6 +225,7 @@ export class InputManager {
       this.queuedBoonIndex = 0;
     }
     if (justPressed(5) || justPressed(15)) {
+      this.queuedSprint = true;
       this.queuedGiveGarment = 1;
       this.queuedBoonIndex = 1;
     }
@@ -259,13 +271,19 @@ export class InputManager {
       this.queuedDecoy = true;
     }
     if (code === 'KeyD') {
+      this.queuedSprint = true;
       this.queuedFarmDoor = true;
     }
+    if (code === 'KeyA') {
+      this.queuedSprint = true;
+    }
     if (code === 'Digit1' || code === 'ArrowLeft') {
+      if (code === 'ArrowLeft') this.queuedSprint = true;
       this.queuedGiveGarment = 0;
       this.queuedBoonIndex = 0;
     }
     if (code === 'Digit2' || code === 'ArrowRight') {
+      if (code === 'ArrowRight') this.queuedSprint = true;
       this.queuedGiveGarment = 1;
       this.queuedBoonIndex = 1;
     }

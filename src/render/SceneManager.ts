@@ -1649,12 +1649,19 @@ export class SceneManager {
         const frameIdx = Math.floor(p.stridePhase * 1.15) % 4;
         targetTex = this.assets.siggaRun[frameIdx];
         bounceY = Math.abs(Math.sin(p.stridePhase * 1.15 * Math.PI * 0.5)) * 0.12;
-        tiltZ = p.stumbleTimer > 0 ? 0.14 : 0.04;
+        tiltZ = p.stumbleTimer > 0 ? 0.14 : p.sprintTimer > 0 ? 0.12 : 0.04;
 
         const stepCount = Math.floor(p.stridePhase * 0.575);
-        if (stepCount !== this.lastFootstepStep && snapshot.phase === 'road') {
+        if (stepCount !== this.lastFootstepStep && (snapshot.phase === 'road' || p.sprintTimer > 0)) {
           this.lastFootstepStep = stepCount;
-          this.spawnSnowBurstWorld(worldX + 0.2, p.y + 0.08, worldZ + 0.1, 4, 2.2, 1.9);
+          this.spawnSnowBurstWorld(
+            worldX + 0.2,
+            p.y + 0.08,
+            worldZ + 0.1,
+            p.sprintTimer > 0 ? 7 : 4,
+            p.sprintTimer > 0 ? 3.2 : 2.2,
+            1.9
+          );
           this.worldVFX.spawnFootprint(worldX + 0.18, worldZ, false);
         }
       }
@@ -1732,12 +1739,16 @@ export class SceneManager {
         this.telegraphSymbolMat.map = iconTex;
         this.telegraphSymbolMat.needsUpdate = true;
       }
+      const actionWindow =
+        atk.type === 'swipe' ? 0.65 : atk.type === 'bite' ? 0.72 : Infinity;
+      const inNowWindow =
+        atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer <= actionWindow);
       const pulse =
         this.motionScale < 1
           ? 1.0
-          : atk.stage === 'active'
-            ? 1.12
-            : 0.96 + 0.1 * Math.sin(time * 13);
+          : inNowWindow
+            ? 1.12 + 0.08 * Math.sin(time * 22)
+            : 0.94 + 0.06 * Math.sin(time * 10);
       this.telegraphSymbolMesh.position.set(0, isMidnight ? 3.25 : 2.95, 0.25);
       this.telegraphSymbolMesh.scale.setScalar(pulse);
       this.telegraphSymbolMat.opacity = atk.stage === 'active' ? 0.96 : 1.0;

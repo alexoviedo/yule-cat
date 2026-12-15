@@ -7,6 +7,7 @@ export interface Settings {
   reduceMotion: boolean;
   bigTouch: boolean;
   leftHanded: boolean;
+  actionPrompts: boolean;
   quality: Quality;
   difficulty: Difficulty;
 }
@@ -17,6 +18,7 @@ const DEFAULTS: Settings = {
   reduceMotion: false,
   bigTouch: false,
   leftHanded: false,
+  actionPrompts: true,
   quality: 'auto',
   difficulty: 'classic'
 };
@@ -31,6 +33,9 @@ try {
 }
 if (settings.difficulty !== 'cozy' && settings.difficulty !== 'classic' && settings.difficulty !== 'hard') {
   settings.difficulty = 'classic';
+}
+if (typeof settings.actionPrompts !== 'boolean') {
+  settings.actionPrompts = true;
 }
 
 /** Mirrors the toggles onto <html> classes that the stylesheet reads. */

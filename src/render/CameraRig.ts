@@ -70,7 +70,7 @@ export class CameraRig {
       const camY = 3.15 + py * 0.05;
       this.targetPos.set(playerWorldX + 1.4, camY, 16.6 - (1 - leash) * 0.9 + portraitZPull);
       this.targetLook.set(playerWorldX + 1.4, camY - 0.18, 0);
-      desiredFov = 46 + (1 - leash) * 2.5 + portraitFovAdd;
+      desiredFov = 46 + (1 - leash) * 2.5 + portraitFovAdd + (snapshot.player.sprintTimer > 0 ? 2.2 : 0);
       if (snapshot.player.sliding) desiredRoll = 0.018;
       else if (!snapshot.player.grounded) desiredRoll = -0.012;
     } else if (snapshot.phase === 'farm') {
@@ -94,7 +94,7 @@ export class CameraRig {
       // giving ~1.65s of full-body obstacle sightline ahead of Sigga (at z=-2.2) while the Cat charges behind her!
       this.targetPos.set(0, 3.85 + py * 0.05, 11.6 + portraitZPull * 0.45);
       this.targetLook.set(0, 1.05, -6.0);
-      desiredFov = 50 + (1 - leash) * 3.5 + portraitFovAdd * 0.7;
+      desiredFov = 50 + (1 - leash) * 3.5 + portraitFovAdd * 0.7 + (snapshot.player.sprintTimer > 0 ? 2.2 : 0);
       if (snapshot.player.sliding) desiredRoll = 0.015;
     } else if (snapshot.phase === 'victory') {
       // Smooth upward sweep toward the glowing sanctuary church steeple & golden doorway!

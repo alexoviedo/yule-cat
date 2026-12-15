@@ -134,6 +134,8 @@ export class LastStitchSimulation {
   private consecutiveCatchesOnStop = 0;
   private lastCaughtStopKey = '';
   private lastDifficulty: Difficulty = 'classic';
+  private jumpBufferTimer = 0;
+  private slideBufferTimer = 0;
 
   constructor(seed = Date.now()) {
     this.rng = createMulberry32(seed);
@@ -154,6 +156,9 @@ export class LastStitchSimulation {
       bracing: false,
       gliding: false,
       climbingTimer: 0,
+      sprintTimer: 0,
+      sprintCooldown: 0,
+      sprintMaxCooldown: 0,
       quickKnitProgress: 0,
       quickKnitting: false,
       invulnTimer: 0,
@@ -197,7 +202,7 @@ export class LastStitchSimulation {
     this.woolEarnedThisRun = 0;
     this.woolPickupCounter = 0;
 
-    this.maxHearts = SIM_CONFIG.maxHearts;
+    this.maxHearts = diffCfg.maxHearts;
     this.hearts = this.maxHearts;
     this.heartsLostThisRun = 0;
     this.retriesRemaining = diffCfg.maxRetries;
@@ -208,7 +213,7 @@ export class LastStitchSimulation {
       (this.garments.includes('pompom_hat') ? 1 : 0) +
       (this.upgrades.warm_hearth >= 2 ? 1 : 0) +
       (this.boons.includes('bjugnakraekir') ? 1 : 0);
-    this.decoyRechargeTimer = SIM_CONFIG.decoyRechargeSeconds;
+    this.decoyRechargeTimer = diffCfg.decoyRechargeSeconds;
 
     this.childrenSaved = 0;
     this.childrenStatus = ['pending', 'pending', 'pending'];
@@ -225,8 +230,11 @@ export class LastStitchSimulation {
     this.tutorialHint = '';
     this.lastAttackSeqSeen = 0;
     this.checkpoint = null;
+    this.jumpBufferTimer = 0;
+    this.slideBufferTimer = 0;
 
     this.player = this.createInitialPlayer();
+    this.player.sprintMaxCooldown = diffCfg.sprintCooldown;
     this.player.hitboxScale = this.boons.includes('stufur') ? 0.68 : 1.0;
     this.cat = createInitialCatState(this.upgrades.warm_hearth, diffCfg);
 
@@ -285,8 +293,13 @@ export class LastStitchSimulation {
     this.player.hitboxScale = this.boons.includes('stufur') ? 0.68 : 1.0;
     this.player.invulnTimer = 0;
     this.player.stumbleTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.slideBufferTimer = 0;
 
     const diffCfg = DIFFICULTY_CONFIGS[this.difficulty];
+    this.player.sprintTimer = 0;
+    this.player.sprintCooldown = 0;
+    this.player.sprintMaxCooldown = diffCfg.sprintCooldown;
     const stopIdx = Math.max(0, Math.min(3, cp.stopIndex - 1));
     this.cat.leash = Math.max(cp.catLeash, diffCfg.stopTargetLeash[stopIdx] - 0.08);
     this.cat.distractedTimer = 0;
@@ -361,7 +374,12 @@ export class LastStitchSimulation {
     this.player.quickKnitProgress = 0;
     this.player.invulnTimer = 0;
     this.player.stumbleTimer = 0;
+    this.player.sprintTimer = 0;
+    this.player.sprintCooldown = 0;
+    this.player.sprintMaxCooldown = diffCfg.sprintCooldown;
     this.player.hitboxScale = this.boons.includes('stufur') ? 0.68 : 1.0;
+    this.jumpBufferTimer = 0;
+    this.slideBufferTimer = 0;
 
     // Gentle leash floor entering a new leg
     this.cat.leash = Math.max(this.cat.leash, diffCfg.stopTargetLeash[stopIdx] - 0.08);
@@ -416,12 +434,16 @@ export class LastStitchSimulation {
     this.activeDecoys = [];
     this.tutorialAttackActive = false;
     this.tutorialHint = '';
+    this.jumpBufferTimer = 0;
+    this.slideBufferTimer = 0;
     this.player.y = 0;
     this.player.vy = 0;
     this.player.grounded = true;
     this.player.sliding = false;
     this.player.bracing = false;
     this.player.quickKnitting = false;
+    this.player.sprintTimer = 0;
+    this.player.sprintCooldown = 0;
     this.cat.attack.stage = 'idle';
     this.cat.attack.type = null;
     this.cat.eyeFlare = 0;
@@ -551,12 +573,19 @@ export class LastStitchSimulation {
       this.decoyRechargeTimer -= dt;
       if (this.decoyRechargeTimer <= 0) {
         this.decoys += 1;
-        this.decoyRechargeTimer = SIM_CONFIG.decoyRechargeSeconds;
+        this.decoyRechargeTimer = diffCfg.decoyRechargeSeconds;
       }
     }
 
-    // Jump input
-    if (input.jumpPressed && (p.grounded || p.onRoof)) {
+    if (input.jumpPressed) this.jumpBufferTimer = 0.14;
+    else this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+
+    if (input.slidePressed) this.slideBufferTimer = 0.14;
+    else this.slideBufferTimer = Math.max(0, this.slideBufferTimer - dt);
+
+    // Jump input (0.14s landing buffer)
+    if (this.jumpBufferTimer > 0 && (p.grounded || p.onRoof)) {
+      this.jumpBufferTimer = 0;
       p.vy = SIM_CONFIG.jumpVelocity;
       p.grounded = false;
       p.onRoof = false;
@@ -566,11 +595,13 @@ export class LastStitchSimulation {
       this.eventsQueue.push({ type: 'jump' });
     }
 
-    // Slide & Brace (hold slide)
-    if (input.slidePressed && p.grounded && !p.sliding) {
+    // Slide & Brace (0.14s landing buffer; hold slide to brace)
+    if (this.slideBufferTimer > 0 && p.grounded && !p.sliding) {
+      this.slideBufferTimer = 0;
       p.sliding = true;
       p.slideTimer =
         SIM_CONFIG.baseSlideDuration +
+        diffCfg.slideDurationBonus +
         (hasSocks ? SIM_CONFIG.socksSlideDurationBonus : 0);
       p.quickKnitting = false;
       this.eventsQueue.push({ type: 'slide' });
@@ -626,9 +657,34 @@ export class LastStitchSimulation {
       this.eventsQueue.push({ type: 'decoy_throw', detail: kind });
     }
 
+    // Warmth Surge (speed-up burst on Cozy & Classic)
+    p.sprintTimer = Math.max(0, p.sprintTimer - dt);
+    p.sprintCooldown = Math.max(0, p.sprintCooldown - dt);
+    if (
+      input.sprintPressed &&
+      diffCfg.sprintEnabled &&
+      p.sprintCooldown <= 0 &&
+      p.sprintTimer <= 0
+    ) {
+      p.sprintTimer = diffCfg.sprintDuration;
+      p.sprintCooldown = diffCfg.sprintCooldown;
+      p.sprintMaxCooldown = diffCfg.sprintCooldown;
+      p.stumbleTimer = 0;
+      p.quickKnitting = false;
+      this.eventsQueue.push({ type: 'sprint' });
+    }
+
     // Horizontal speed calculation
     let speedMult = diffCfg.roadSpeedMult;
     if (this.phase === 'midnight') speedMult *= 1.12;
+    if (p.sprintTimer > 0) {
+      speedMult *= diffCfg.sprintSpeedMult;
+      this.cat.leash = Math.min(
+        0.95,
+        this.cat.leash + (diffCfg.sprintLeashBoost / Math.max(0.1, diffCfg.sprintDuration)) * dt
+      );
+      this.phaseTimer += (diffCfg.sprintPhaseProgressMult - 1) * dt;
+    }
     if (p.sliding && hasSocks) speedMult *= SIM_CONFIG.socksSlideMultiplier;
     if (p.quickKnitting) speedMult *= SIM_CONFIG.quickKnitSlowFactor;
     if (p.stumbleTimer > 0) speedMult *= 0.65;
@@ -835,8 +891,8 @@ export class LastStitchSimulation {
           this.applyObstaclePenalty();
         }
       } else if (obs.kind === 'snow_drift') {
-        // Snow drift slows unless jumped over or slid through wearing Socks!
-        if (p.y < 0.42 && !(p.sliding && hasSocks)) {
+        // Snow drift slows unless jumped over, slid through with Socks, or Surged through!
+        if (p.y < 0.42 && !(p.sliding && hasSocks) && p.sprintTimer <= 0) {
           obs.triggered = true;
           p.stumbleTimer = 0.45;
           this.cat.leash = Math.max(

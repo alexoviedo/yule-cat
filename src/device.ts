@@ -1,6 +1,6 @@
 /** Tracks which kind of input the player is using, so prompts show the right controls. */
 export type Device = 'keyboard' | 'touch' | 'gamepad';
-export type Action = 'jump' | 'slide' | 'brace' | 'decoy' | 'knit' | 'boon1' | 'boon2';
+export type Action = 'jump' | 'slide' | 'brace' | 'decoy' | 'sprint' | 'knit' | 'boon1' | 'boon2';
 
 let current: Device = window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
 const listeners = new Set<(d: Device) => void>();
@@ -31,6 +31,7 @@ const LABELS: Record<Action, Record<Device, string>> = {
   slide: { keyboard: 'S', gamepad: 'B', touch: '' },
   brace: { keyboard: 'HOLD S', gamepad: 'HOLD B', touch: '' },
   decoy: { keyboard: 'E', gamepad: 'X', touch: '' },
+  sprint: { keyboard: 'D', gamepad: 'RB', touch: '' },
   knit: { keyboard: 'Q', gamepad: 'Y', touch: '' },
   boon1: { keyboard: '1', gamepad: 'LB', touch: '' },
   boon2: { keyboard: '2', gamepad: 'RB', touch: '' }
@@ -48,8 +49,11 @@ export function cap(a: Action, d: Device = current): string {
 }
 
 /** One-line controls reminder for the hub and the first seconds of a run. */
-export function controlsWhisper(d: Device = current): string {
+export function controlsWhisper(d: Device = current, includeSprint = true): string {
   if (d === 'touch') return '';
   const row = (a: Action, label: string) => `${cap(a, d)} ${label}`;
-  return [row('jump', 'Jump'), row('slide', 'Slide'), row('decoy', 'Decoy'), row('knit', 'Knit')].join(' &nbsp;·&nbsp; ');
+  const items = [row('jump', 'Jump'), row('slide', 'Slide')];
+  if (includeSprint) items.push(row('sprint', 'Surge'));
+  items.push(row('decoy', 'Decoy'), row('knit', 'Knit'));
+  return items.join(' &nbsp;·&nbsp; ');
 }
