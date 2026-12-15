@@ -51,9 +51,11 @@ export function createCatAtlasMaterial(
       varying vec2 vUv;
 
       vec2 sampleAtlasUv(vec2 localUv, float frameIdx, float cols, float rows) {
+        // Integer cell maths that survives GPUs whose mod()/divide are slightly inexact
+        // (an inexact mod() picked a cell past the last column, which blinked the Cat out).
         float idx = floor(frameIdx + 0.5);
-        float col = mod(idx, cols);
-        float row = floor(idx / cols + 0.0001);
+        float row = floor((idx + 0.5) / cols);
+        float col = idx - row * cols;
         float flippedRow = (rows - 1.0) - row;
         vec2 inset = vec2(
           clamp(localUv.x, 0.003, 0.997),
