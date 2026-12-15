@@ -284,7 +284,7 @@ export class PostProcessor {
 
     try {
       const composer = new EffectComposer(renderer);
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = 1; // the real shared ratio is applied by SceneManager.handleResize right after construction
       composer.setPixelRatio(dpr);
       composer.setSize(width, height);
 
@@ -347,9 +347,9 @@ export class PostProcessor {
     if (this.bloomPass) this.bloomPass.enabled = this.bloomOn;
   }
 
-  public setSize(width: number, height: number): void {
+  public setSize(width: number, height: number, sharedDpr?: number): void {
     if (!this.composer) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
+    const dpr = sharedDpr ?? Math.min(window.devicePixelRatio || 1, this.dprCap);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
     if (this.bloomPass) {
