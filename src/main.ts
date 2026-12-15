@@ -4,6 +4,7 @@ import { AutopilotBot } from './game/autopilot';
 import { InputManager } from './input';
 import { SceneManager } from './render/SceneManager';
 import { SoundEngine } from './audio/soundEngine';
+import { installAudioSettings } from './ui/audioSettings';
 import { enterFullscreen, fullscreenSupported, installPhoneHints, installTouchGuards, vibrate } from './mobile';
 import { UIManager } from './ui/UIManager';
 import { renderCaughtEyeToCanvas } from './art/catTextures';
@@ -36,6 +37,13 @@ function bootstrap(): void {
   installPhoneHints();
   const sound = new SoundEngine();
   sound.setMuted(save.muted);
+
+  installAudioSettings(sound);
+  // A soft click on every UI button (the held touch pad has its own sounds).
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('button') && !t.closest('[data-hold], #audio-modal input')) sound.ui();
+  });
 
   const scene = new SceneManager(canvasMount);
 

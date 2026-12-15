@@ -1,7 +1,9 @@
 import type { BoonId, SimEvent, SimulationSnapshot } from '../types';
 
 /**
- * 100% Procedural Web Audio API soundscape (zero external audio files):
+ * Web Audio soundscape: CC0 recorded samples and music (see public/audio/CREDITS.md) on
+ * separate music / sfx / ambience buses with ducking and a limiter, with procedural
+ * synthesis as a fallback until a sample has loaded. The procedural voices:
  * - Sub-bass Yule Cat purr scaling dynamically with leash closeness
  * - Rhythmic wooden knitting-needle clicks synced to the farm beat
  * - 4 distinct Nordic folk jingles for Hurðaskellir, Gluggagægir, Bjúgnakrækir, Stúfur
@@ -21,10 +23,30 @@ export class SoundEngine {
   private muted = false;
   private stepAccum = 0;
 
+  // Buses: sfx / music (with a ducker) / ambience -> limiter -> master.
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private duckGain: GainNode | null = null;
+  private ambBus: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
+  private readonly volumes = { master: 0.72, music: 0.7, sfx: 0.9 };
+  private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly loading = new Map<string, Promise<AudioBuffer | null>>();
+  private music: { name: string; gain: GainNode; src: AudioBufferSourceNode } | null = null;
+  private musicWanted = '';
+  private ambience: Record<string, { gain: GainNode; filter: BiquadFilterNode } | undefined> = {};
+  private heartAccum = 0;
+  private lastPhase = '';
+  private stepFlip = 0;
+
+  private get sfx(): AudioNode {
+    return this.sfxBus ?? this.masterGain!;
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.volumes.master, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -40,12 +62,38 @@ export class SoundEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.72;
-      this.masterGain.connect(this.ctx.destination);
+      const ctx = this.ctx;
+      this.masterGain = ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volumes.master;
+      this.limiter = ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -9;
+      this.limiter.knee.value = 8;
+      this.limiter.ratio.value = 6;
+      this.limiter.attack.value = 0.004;
+      this.limiter.release.value = 0.22;
+      this.limiter.connect(this.masterGain);
+      this.masterGain.connect(ctx.destination);
+
+      this.sfxBus = ctx.createGain();
+      this.sfxBus.gain.value = this.volumes.sfx;
+      this.sfxBus.connect(this.limiter);
+      this.ambBus = ctx.createGain();
+      this.ambBus.gain.value = 0.9;
+      this.ambBus.connect(this.limiter);
+      this.duckGain = ctx.createGain();
+      this.duckGain.connect(this.limiter);
+      this.musicBus = ctx.createGain();
+      this.musicBus.gain.value = this.volumes.music;
+      this.musicBus.connect(this.duckGain);
 
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       this.setupContinuousLoops(this.ctx);
+      this.preloadSamples();
+      document.addEventListener('visibilitychange', () => {
+        if (!this.ctx) return;
+        if (document.hidden) void this.ctx.suspend();
+        else void this.ctx.resume();
+      });
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -95,7 +143,7 @@ export class SoundEngine {
     purrOsc1.connect(this.purrFilter);
     purrOsc2.connect(this.purrFilter);
     this.purrFilter.connect(this.purrGain);
-    this.purrGain.connect(this.masterGain);
+    this.purrGain.connect(this.ambBus!);
 
     purrLfo.connect(purrLfoGain);
     purrLfoGain.connect(this.purrGain.gain);
@@ -119,8 +167,190 @@ export class SoundEngine {
 
     windSrc.connect(this.windFilter);
     this.windFilter.connect(this.windGain);
-    this.windGain.connect(this.masterGain);
+    this.windGain.connect(this.ambBus!);
     windSrc.start();
+  }
+
+
+  // ------------------------------------------------------------------ samples
+  private url(path: string): string {
+    return new URL(`audio/${path}.mp3`, document.baseURI).toString();
+  }
+
+  private load(path: string): Promise<AudioBuffer | null> {
+    const hit = this.buffers.get(path);
+    if (hit) return Promise.resolve(hit);
+    const pending = this.loading.get(path);
+    if (pending) return pending;
+    const ctx = this.ctx;
+    if (!ctx) return Promise.resolve(null);
+    const p = fetch(this.url(path))
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((ab) => ctx.decodeAudioData(ab))
+      .then((buf) => {
+        this.buffers.set(path, buf);
+        return buf;
+      })
+      .catch(() => null);
+    this.loading.set(path, p);
+    return p;
+  }
+
+  private preloadSamples(): void {
+    const sfx = ['step1', 'step2', 'growl1', 'growl2', 'growl3', 'roar', 'hit1', 'hit2', 'swish1', 'swish2', 'swish3', 'click1', 'click2', 'tick', 'thud', 'door1', 'door2', 'door3', 'jingle'];
+    for (const n of sfx) void this.load(`sfx/${n}`);
+    for (const n of ['purr', 'wind', 'fire']) void this.load(`amb/${n}`);
+  }
+
+  /** One-shot sample. Returns false when the sample isn't decoded yet (so a caller can fall back). */
+  private play(name: string, o: { vol?: number; rate?: number; jitter?: number; lowpass?: number; delay?: number; bus?: AudioNode } = {}): boolean {
+    const ctx = this.ctx;
+    const buf = this.buffers.get(`sfx/${name}`) ?? this.buffers.get(name);
+    if (!ctx || !buf || this.muted) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const j = o.jitter ?? 0.06;
+    src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * j);
+    const gain = ctx.createGain();
+    gain.gain.value = o.vol ?? 0.8;
+    let node: AudioNode = src;
+    if (o.lowpass) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = o.lowpass;
+      node.connect(f);
+      node = f;
+    }
+    node.connect(gain);
+    gain.connect(o.bus ?? this.sfx);
+    src.start(ctx.currentTime + (o.delay ?? 0));
+    return true;
+  }
+
+  private pick(prefix: string, n: number): string {
+    return `${prefix}${1 + Math.floor(Math.random() * n)}`;
+  }
+
+  // -------------------------------------------------------------------- mix
+  public setVolumes(v: Partial<{ master: number; music: number; sfx: number }>): void {
+    Object.assign(this.volumes, v);
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (v.master !== undefined && !this.muted) this.masterGain?.gain.setTargetAtTime(this.volumes.master, t, 0.05);
+    if (v.music !== undefined) this.musicBus?.gain.setTargetAtTime(this.volumes.music, t, 0.05);
+    if (v.sfx !== undefined) this.sfxBus?.gain.setTargetAtTime(this.volumes.sfx, t, 0.05);
+  }
+
+  public getVolumes(): { master: number; music: number; sfx: number } {
+    return { ...this.volumes };
+  }
+
+  /** Dips the music for `seconds` so an important cue reads over it. */
+  private duck(amount: number, seconds: number): void {
+    if (!this.ctx || !this.duckGain) return;
+    const g = this.duckGain.gain;
+    const now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setTargetAtTime(amount, now, 0.04);
+    g.setTargetAtTime(1, now + seconds, 0.5);
+  }
+
+  /** Plays a clean UI click (called from a document-level button listener). */
+  public ui(kind: 'click' | 'soft' = 'click'): void {
+    if (!this.ctx) return;
+    if (!this.play(kind === 'click' ? 'click1' : 'click2', { vol: 0.5, jitter: 0.04 })) this.playWoodenClick(1.2);
+  }
+
+  private trackFor(snapshot: SimulationSnapshot): string {
+    switch (snapshot.phase) {
+      case 'hub':
+      case 'yule_lad':
+        return 'hub';
+      case 'road':
+      case 'midnight':
+        return 'road';
+      case 'farm':
+        return 'tension';
+      case 'victory':
+        return 'dawn';
+      default:
+        return '';
+    }
+  }
+
+  private async startMusic(name: string): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus) return;
+    this.musicWanted = name;
+    const prev = this.music;
+    if (prev && prev.name === name) return;
+    const buf = name ? await this.load(`music/${name}`) : null;
+    if (this.musicWanted !== name) return; // the phase moved on while it loaded
+    const now = ctx.currentTime;
+    if (prev) {
+      prev.gain.gain.cancelScheduledValues(now);
+      prev.gain.gain.setTargetAtTime(0, now, name ? 0.8 : 0.4);
+      prev.src.stop(now + 4);
+      this.music = null;
+    }
+    if (!buf) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(name === 'dawn' ? 1 : 0.9, now, 0.9);
+    src.connect(gain);
+    gain.connect(this.musicBus);
+    src.start();
+    this.music = { name, gain, src };
+  }
+
+  /** A looped ambience bed (sample) with its own filter and level. */
+  private bed(name: string, buf: AudioBuffer): { gain: GainNode; filter: BiquadFilterNode } | undefined {
+    const ctx = this.ctx;
+    if (!ctx || !this.ambBus) return undefined;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 6000;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ambBus);
+    src.start(0, Math.random() * Math.max(0.1, buf.duration - 0.5));
+    return (this.ambience[name] = { gain, filter });
+  }
+
+  private updateBeds(snapshot: SimulationSnapshot, closeness: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const hub = snapshot.phase === 'hub';
+    const farm = snapshot.phase === 'farm' || snapshot.phase === 'yule_lad';
+    for (const [name, path] of [['wind', 'amb/wind'], ['purr', 'amb/purr'], ['fire', 'amb/fire']] as const) {
+      if (!this.ambience[name]) {
+        const buf = this.buffers.get(path);
+        if (buf) this.bed(name, buf);
+      }
+    }
+    const wind = this.ambience.wind;
+    if (wind) {
+      const level = hub ? 0.12 : 0.28 + snapshot.windIntensity * 0.5;
+      wind.gain.gain.setTargetAtTime(level, now, 0.3);
+      wind.filter.frequency.setTargetAtTime(hub ? 900 : 1400 + snapshot.windIntensity * 3500, now, 0.3);
+    }
+    const fire = this.ambience.fire;
+    if (fire) fire.gain.gain.setTargetAtTime(hub ? 0.55 : farm ? 0.12 : 0, now, 0.5);
+    const purr = this.ambience.purr;
+    if (purr) {
+      // The giant cat's purr, pitched down; audible on any speaker (mid-range), swells as it closes in.
+      purr.gain.gain.setTargetAtTime(closeness * 0.9, now, 0.2);
+      purr.filter.frequency.setTargetAtTime(500 + closeness * 2200, now, 0.2);
+    }
   }
 
   public updateContinuous(snapshot: SimulationSnapshot, dt: number): void {
@@ -143,14 +373,32 @@ export class SoundEngine {
       closeness = 0.06;
     }
 
-    this.purrGain.gain.setTargetAtTime(closeness * 0.28, now, 0.12);
+    this.purrGain.gain.setTargetAtTime(closeness * 0.16, now, 0.12);
     this.purrFilter.frequency.setTargetAtTime(75 + closeness * 130, now, 0.12);
 
-    // Wind howl scales with Gusts & Midnight blizzard
+    // Music follows the phase; ambience beds follow the world.
+    if (snapshot.phase !== this.lastPhase) {
+      this.lastPhase = snapshot.phase;
+      void this.startMusic(this.trackFor(snapshot));
+    }
+    this.updateBeds(snapshot, closeness);
+
+    // A heartbeat that quickens as the Cat closes in.
+    if ((snapshot.phase === 'road' || snapshot.phase === 'midnight' || snapshot.phase === 'farm') && closeness > 0.5) {
+      this.heartAccum += dt * (1.1 + closeness * 1.6);
+      if (this.heartAccum >= 1) {
+        this.heartAccum -= 1;
+        const v = (closeness - 0.4) * 0.55;
+        this.play('thud', { vol: v, rate: 0.55, lowpass: 220, jitter: 0.02 });
+        this.play('thud', { vol: v * 0.6, rate: 0.5, lowpass: 200, jitter: 0.02, delay: 0.17 });
+      }
+    }
+
+    // Wind howl scales with Gusts & Midnight blizzard (procedural layer under the sample)
     const windLevel =
       snapshot.phase === 'hub'
-        ? 0.03
-        : 0.07 + snapshot.windIntensity * 0.22;
+        ? 0.02
+        : 0.04 + snapshot.windIntensity * 0.14;
     this.windGain.gain.setTargetAtTime(windLevel, now, 0.15);
     this.windFilter.frequency.setTargetAtTime(
       260 + snapshot.windIntensity * 520 + Math.sin(now * 0.9) * 80,
@@ -167,7 +415,9 @@ export class SoundEngine {
       this.stepAccum += dt * (snapshot.player.speed * 0.28);
       if (this.stepAccum >= 1) {
         this.stepAccum -= 1;
-        this.playSnowCrunch(0.11);
+        this.playSnowCrunch(0.05);
+        this.stepFlip ^= 1;
+        if (!this.play(this.stepFlip ? 'step1' : 'step2', { vol: 0.5, jitter: 0.12 })) this.playSnowCrunch(0.11);
       }
     }
   }
@@ -177,68 +427,91 @@ export class SoundEngine {
     for (const ev of events) {
       switch (ev.type) {
         case 'jump':
-          this.playSnowCrunch(0.18);
-          this.playTone(260, 420, 0.11, 'sine', 0.09);
+          if (!this.play('swish1', { vol: 0.45, rate: 1.1 })) this.playTone(260, 420, 0.11, 'sine', 0.09);
+          this.play('step1', { vol: 0.35, rate: 1.2 });
           break;
         case 'slide':
-          this.playSnowCrunch(0.24, 900);
+          if (!this.play('swish2', { vol: 0.6, rate: 0.8 })) this.playSnowCrunch(0.24, 900);
+          this.play('step2', { vol: 0.4, rate: 0.7, delay: 0.05 });
           break;
         case 'wool':
           this.playTone(587, 880, 0.14, 'triangle', 0.14);
+          this.playScheduledNote(1174.7, 0.05, 0.2, 'sine', 0.05);
           break;
         case 'decoy_throw':
-          this.playTone(460, 280, 0.13, 'triangle', 0.13);
+          if (!this.play('swish3', { vol: 0.6, rate: 0.9 })) this.playTone(460, 280, 0.13, 'triangle', 0.13);
           break;
         case 'decoy_distract':
           this.playTone(210, 320, 0.18, 'sine', 0.15);
+          this.play('growl3', { vol: 0.35, rate: 1.3 });
           break;
         case 'door_slam':
-          this.playDoorSlam();
+          if (!this.play(this.pick('door', 3), { vol: 1, rate: 0.85 })) this.playDoorSlam();
+          this.play('thud', { vol: 0.9, rate: 0.7, lowpass: 600 });
+          this.duck(0.6, 0.6);
           break;
         case 'quick_knit_done':
-          this.playWoodenClick(1.1);
+          this.play('tick', { vol: 0.7, rate: 1.1 });
           this.playTone(523, 784, 0.18, 'triangle', 0.15);
           break;
         case 'cat_telegraph':
           this.playCatTelegraph(ev.detail);
+          this.duck(0.55, 1.0);
+          break;
+        case 'cat_strike':
+          if (!this.play('swish1', { vol: 0.9, rate: 0.55 })) this.playImpact(0.18);
           break;
         case 'hit_obstacle':
+          if (!this.play('hit1', { vol: 0.9 })) this.playImpact(0.25);
+          this.play('thud', { vol: 0.7, rate: 0.9 });
+          break;
         case 'hit_cat':
-          this.playImpact(0.25);
+          if (!this.play('hit2', { vol: 1 })) this.playImpact(0.3);
+          this.play('roar', { vol: 0.8, rate: 0.75 });
+          this.duck(0.3, 1.3);
           break;
         case 'sweater_saved':
           this.playTone(340, 520, 0.22, 'sawtooth', 0.12);
+          this.play('hit1', { vol: 0.6, rate: 1.4 });
           break;
         case 'dodge_clean':
           this.playTone(440, 554, 0.08, 'sine', 0.07);
+          this.play('swish3', { vol: 0.35, rate: 1.4 });
           break;
-        case 'paw_step':
-          this.playPawThud((ev.value ?? 1) / 10);
+        case 'paw_step': {
+          const c = (ev.value ?? 1) / 10;
+          if (!this.play('thud', { vol: 0.5 + c * 0.6, rate: 0.5, lowpass: 500 })) this.playPawThud(c);
           break;
+        }
         case 'needle_beat':
-          this.playWoodenClick(1.0);
+          if (!this.play('tick', { vol: 0.55 })) this.playWoodenClick(1.0);
           break;
         case 'stitch_clean':
-          this.playWoodenClick(1.38);
+          this.play('tick', { vol: 0.8, rate: 1.35, jitter: 0.02 });
           this.playTone(659, 880, 0.11, 'triangle', 0.14);
           break;
         case 'stitch_messy':
-          this.playWoodenClick(0.76);
+          this.play('tick', { vol: 0.6, rate: 0.75 });
           break;
         case 'child_saved':
           this.playChildSavedChime();
+          this.play('jingle', { vol: 0.5, jitter: 0 });
           break;
         case 'yule_lad_appear':
           if (ev.detail) this.playYuleLadJingle(ev.detail as BoonId);
+          this.play(this.pick('door', 3), { vol: 0.5, rate: 1.1 });
           break;
         case 'boon_chosen':
           this.playTone(523, 784, 0.22, 'triangle', 0.18);
           break;
         case 'caught':
           this.playCaughtSting();
+          this.play('roar', { vol: 1, rate: 0.6 });
+          this.duck(0.15, 3);
           break;
         case 'victory':
           this.playChurchBells();
+          this.play('jingle', { vol: 0.6, jitter: 0 });
           break;
       }
     }
@@ -262,7 +535,7 @@ export class SoundEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfx);
     src.start(now, Math.random() * 0.9, 0.12);
   }
 
@@ -280,7 +553,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfx);
     osc.start(now);
     osc.stop(now + 0.055);
   }
@@ -305,7 +578,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfx);
     osc.start(now);
     osc.stop(now + 0.28);
   }
@@ -313,12 +586,17 @@ export class SoundEngine {
   private playCatTelegraph(attack?: string): void {
     if (!this.ctx || !this.masterGain) return;
     if (attack === 'swipe') {
-      this.playTone(220, 480, 0.26, 'sawtooth', 0.11);
+      this.play('growl2', { vol: 0.85, rate: 0.85 });
+      this.playTone(220, 480, 0.26, 'sawtooth', 0.05);
     } else if (attack === 'bite') {
-      this.playTone(160, 88, 0.28, 'sawtooth', 0.14);
+      this.play('growl1', { vol: 0.95, rate: 0.9 });
+      this.playTone(160, 88, 0.28, 'sawtooth', 0.06);
     } else if (attack === 'pounce') {
-      this.playTone(120, 195, 0.3, 'triangle', 0.15);
+      this.play('growl3', { vol: 0.9, rate: 0.75 });
+      this.playTone(120, 195, 0.3, 'triangle', 0.08);
     } else if (attack === 'gust') {
+      // A long inhale: wind swells under a deep roar.
+      this.play('roar', { vol: 0.6, rate: 0.5 });
       this.playSnowCrunch(0.28, 620);
       this.playTone(280, 560, 0.36, 'sine', 0.09);
     }
@@ -335,7 +613,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(vol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfx);
     osc.start(now);
     osc.stop(now + 0.22);
   }
@@ -413,7 +691,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfx);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
@@ -437,7 +715,7 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfx);
     osc.start(start);
     osc.stop(start + duration + 0.02);
   }

@@ -268,6 +268,7 @@ export class UIManager {
             <span>·</span>
             <span>Nights<strong>${save.nightsSurvived}</strong></span>
             <button id="btn-mute" class="btn btn-ghost interactive">${save.muted ? 'Muted' : 'Audio'}</button>
+            <button id="btn-audio-settings" class="btn btn-ghost interactive">Mix</button>
             ${fullscreenSupported() ? '<button id="btn-fs" class="btn btn-ghost interactive">Fullscreen</button>' : ''}
             <button id="btn-autopilot" class="btn btn-ghost interactive">${autopilot ? 'Auto: ON' : 'Auto: OFF'}</button>
           </div>

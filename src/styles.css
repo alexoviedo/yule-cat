@@ -1281,3 +1281,44 @@ button {
   background: transparent;
   color: var(--snow-pale);
 }
+
+.audio-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 7, 12, 0.7);
+}
+.audio-modal.hidden {
+  display: none;
+}
+.audio-card {
+  width: min(360px, 90vw);
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(10, 19, 29, 0.97);
+  border: 1px solid var(--gold-line);
+  display: grid;
+  gap: 14px;
+}
+.audio-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  letter-spacing: 0.1em;
+  font-size: 1rem;
+}
+.audio-card label {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.audio-card input[type='range'] {
+  width: 100%;
+  height: 32px;
+  touch-action: pan-x;
+  accent-color: #f2c14e;
+}
