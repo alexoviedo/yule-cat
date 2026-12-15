@@ -1062,7 +1062,8 @@ export class SceneManager {
     this.twilightMesh.visible = !inHub && !isMidnight;
     this.auroraMesh.visible = !inHub;
     this.moonGroup.visible = !inHub;
-    this.moonbeamMesh.visible = !inHub;
+    // Moonbeam shafts rendered as thin sweeping vertical lines; disabled.
+    this.moonbeamMesh.visible = false;
     this.mountainMesh.visible = !inHub;
     this.midHillMesh.visible = !inHub && !isMidnight;
     this.groundMesh.visible = !inHub && !isMidnight;

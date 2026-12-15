@@ -40,8 +40,12 @@ export function createScrollingMistMaterial(
       varying vec2 vUv;
 
       void main() {
-        vec2 uv1 = vec2(fract(vUv.x + uTime * uSpeed), vUv.y);
-        vec2 uv2 = vec2(fract(vUv.x * 1.35 - uTime * uSpeed * 0.55), clamp(vUv.y + sin(uTime * 0.45 + vUv.x * 4.5) * 0.035, 0.0, 1.0));
+        // No fract() on the per-pixel coordinate: it makes the sampler's derivatives spike at the wrap,
+        // which draws a thin sweeping vertical line. Wrap only the time offset; the texture repeats.
+        float o1 = fract(uTime * uSpeed);
+        float o2 = fract(uTime * uSpeed * 0.55);
+        vec2 uv1 = vec2(vUv.x + o1, vUv.y);
+        vec2 uv2 = vec2(vUv.x * 1.35 - o2, clamp(vUv.y + sin(uTime * 0.45 + vUv.x * 4.5) * 0.035, 0.0, 1.0));
         vec4 s1 = texture2D(uMap, uv1);
         vec4 s2 = texture2D(uMap, uv2);
         float a = clamp((s1.a * 0.65 + s2.a * 0.55) * uOpacity, 0.0, 1.0);

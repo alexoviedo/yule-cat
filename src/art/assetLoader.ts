@@ -258,11 +258,15 @@ function makeMist(): THREE.CanvasTexture {
   for (let i = 0; i < 36; i++) {
     const x = 24 + rng() * 464;
     const y = 78 + rng() * 124;
-    paintRadialGlow(ctx, x, y, 8, 52 + rng() * 88, [
-      [0, 'rgba(202, 222, 236, 0.26)'],
-      [0.52, 'rgba(146, 178, 198, 0.12)'],
-      [1, 'rgba(146, 178, 198, 0)']
-    ]);
+    const r = 52 + rng() * 88;
+    // Draw wrapped copies so the texture tiles seamlessly (no hard vertical seam line)
+    for (const dx of [-512, 0, 512]) {
+      paintRadialGlow(ctx, x + dx, y, 8, r, [
+        [0, 'rgba(202, 222, 236, 0.26)'],
+        [0.52, 'rgba(146, 178, 198, 0.12)'],
+        [1, 'rgba(146, 178, 198, 0)']
+      ]);
+    }
   }
   return toCanvasTex(canvas, true);
 }
