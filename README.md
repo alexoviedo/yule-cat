@@ -1,46 +1,19 @@
-# Yule Cat (Jólakötturinn)
+# Last Stitch — Yule Cat Roguelite
 
-A chase game about the Icelandic Yule Cat, who eats anyone without new clothes by
-Christmas Eve. Outrun a cat the size of a house, hide when it loses you, and get home.
+A browser-first 2.5D Icelandic Christmas Eve roguelite chase game inspired by **Jólakötturinn** (the Yule Cat) folklore. Play as **Sigga**, racing a house-sized Yule Cat across a snowy valley to knit and gift warm clothes to children at farms before midnight.
 
-**Play the latest build:** https://alexoviedo.github.io/yule-cat/
+**Play live:** https://alexoviedo.github.io/yule-cat/
 
-This is the Night 1 **fun prototype**: rough shapes, real game feel. It exists to
-answer one question before any art is painted: is the chase fun?
+## Features
+- **Hand-Painted 2.5D Nordic Storybook Visuals:** Three.js WebGL1/WebGL2 renderer with motivated 3D lighting (Winter Moon, Aurora Borealis `HemisphereLight`, dynamic 6-light building/lantern/wool `PointLight` pool, selective amber bloom, layered volumetric snow-fog, and 4-atlas video-extracted Yule Cat locomotion).
+- **Full Christmas Eve Run Loop:** Farmhouse Kitchen Hub → 3 Valley Stops (Road Chase → Farm Rhythm Knitting → Yule Lad Boon) → Head-On Midnight Charge to the Church.
+- **5 Garments & 4 Yule Lad Boons:** Equip up to 2 garments (Wool Socks, Pompom Hat, Mittens, Scarf, Lopapeysa Sweater) and stack boons from Hurðaskellir, Gluggagægir, Bjúgnakrækir, and Stúfur.
+- **Cross-Device Controls:** Keyboard, mobile touch controls, and Xbox Edge gamepad support, with `localStorage` persistence and procedural Web Audio.
 
-## How to play
-
-Run left, away from the Cat. Learn its warnings:
-
-| The Cat... | Do this |
-| --- | --- |
-| Eye flares | **Jump** over the swipe |
-| Jaws open | **Slide** under the bite |
-| Crouches, a shadow appears | **Keep moving**: get off the shadow |
-| Breathes in, snow streams toward it | **Hold slide** (no direction) to brace against the gust |
-
-Also: jump fences, slide under fish-drying racks, slide on ice for speed, grab wool
-(every 6 wool makes a pompom), throw a pompom and the Cat stops to play with it.
-Dodging at the last moment fills **Courage**; when full, **Burst** away. When the
-blizzard whites out, hide in the hay and hold your breath while its light passes.
-
-| | Keyboard | Gamepad (PC, Mac, Xbox Edge) | Touch |
-| --- | --- | --- | --- |
-| Run | ← or A | Left stick / d-pad | Drag on the left side |
-| Jump | Space, W or ↑ | A | Jump button |
-| Slide, brace, hide, crawl | ↓ or S | B | Slide button |
-| Throw pompom | E | X | Pompom button |
-| Burst | Shift | Y or RT | Burst button |
-| Pause | Esc | Start | |
-
-## Development
-
-TypeScript, Vite and Three.js (WebGPU renderer with WebGL2 fallback). Every push to
-`main` deploys to GitHub Pages. See `CLAUDE.md` for the design rules, tuning knobs
-and how to test without a GPU. The original painterly 3D style test is at `?styletest`.
-
-```
-npm install
-npm run dev      # local server
-npm run build    # typecheck + production build
+## Local Development
+```bash
+npm ci
+npm run dev      # Local dev server
+npm run build    # Typecheck + production bundle (dist/)
+npm run balance  # Headless autopilot balance verification across all boon pairs
 ```

@@ -1,21 +1,22 @@
 {
-  "name": "yule-cat",
-  "private": true,
+  "name": "last-stitch",
   "version": "0.1.0",
-  "description": "Jólakötturinn: The Longest Night — a painterly browser game about the Icelandic Yule Cat",
+  "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "balance": "tsx scripts/run-balance.ts"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.170.0"
   },
   "devDependencies": {
-    "@types/three": "^0.187.0",
-    "typescript": "^5.9.3",
-    "vite": "^8.4.2"
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.170.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
   }
 }

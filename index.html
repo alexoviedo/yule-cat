@@ -1,93 +1,38 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#050d22" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Yule Cat" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <title>Jólakötturinn: The Longest Night</title>
-    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <style>
-      :root { color-scheme: dark; }
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #050d22; overscroll-behavior: none; }
-      body {
-        position: fixed; inset: 0; height: 100vh; height: 100dvh;
-        -webkit-touch-callout: none;
-        -webkit-text-size-adjust: 100%;
-        font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
-        color: #dce8f7;
-        touch-action: none;
-        -webkit-user-select: none;
-        user-select: none;
-        -webkit-tap-highlight-color: transparent;
-      }
-      #app { position: fixed; inset: 0; }
-      #app canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-      * { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
-      button { touch-action: manipulation; }
-
-      #title {
-        position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
-        pointer-events: none; transition: opacity 2.4s ease;
-      }
-      #title h1 { margin: 0; font-weight: 400; font-size: clamp(28px, 6vw, 64px); letter-spacing: 0.04em; text-shadow: 0 2px 24px #000a; }
-      #title p { margin: 0.6em 0 0; font-size: clamp(13px, 2vw, 18px); opacity: 0.8; font-style: italic; }
-      #title .hint { margin-top: 2.4em; font-style: normal; font-size: clamp(12px, 1.6vw, 15px); opacity: 0.65; }
-      #title.hidden { opacity: 0; }
-
-      #hud {
-        position: fixed; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top));
-        font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        color: #a9c6ea; opacity: 0.75; pointer-events: none; white-space: pre;
-      }
-      #hud.hidden { display: none; }
-
-      #buttons {
-        position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top));
-        display: flex; gap: 8px;
-      }
-      #buttons button {
-        font: 13px Georgia, serif; color: #dce8f7; background: #07122a99; border: 1px solid #a9c6ea55;
-        border-radius: 8px; padding: 6px 10px; cursor: pointer;
-      }
-
-      #stick {
-        position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%;
-        border: 1.5px solid #dce8f766; background: #07122a40; pointer-events: none; display: none;
-      }
-      #stick .nub {
-        position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px;
-        border-radius: 50%; background: #dce8f755;
-      }
-
-      #error {
-        position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 24px;
-        background: #07122a; font-size: 18px; line-height: 1.5;
-      }
-    </style>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Last Stitch — Yule Cat Roguelite</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309131d'/%3E%3Cpath d='M10 34 Q32 14 54 32 Q32 50 10 34Z' fill='%23ffda4a'/%3E%3Cellipse cx='32' cy='32' rx='3.5' ry='12' fill='%23090a0c'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Race the house-sized Icelandic Yule Cat across a snowy valley on Christmas Eve, knitting and gifting warm clothes to farm children before midnight."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <div id="app"></div>
-    <div id="loading" style="position:fixed;inset:0;display:grid;place-content:center;font-style:italic;opacity:.75">Painting the night…</div>
-
-    <div id="title">
-      <h1>Jólakötturinn</h1>
-      <p>Night 1 · style test</p>
-      <p class="hint" id="controls-hint"></p>
+    <div id="app">
+      <div id="canvas-mount" aria-label="Last Stitch game canvas"></div>
+      <div id="vignette-layer" aria-hidden="true"></div>
+      <div id="caught-overlay" class="hidden" aria-live="assertive">
+        <canvas id="caught-eye-canvas"></canvas>
+        <p class="caught-whisper">The Yule Cat found a loose thread...</p>
+      </div>
+      <div id="ui-root"></div>
     </div>
-
-    <div id="hud"></div>
-    <div id="buttons">
-      <button id="btn-fullscreen" type="button">Full screen</button>
-    </div>
-    <div id="stick"><div class="nub"></div></div>
-    <div id="error"></div>
-
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
