@@ -1,4 +1,5 @@
 import type { InputFrame } from './types';
+import { markDevice } from './device';
 
 /**
  * Unified input handler supporting:
@@ -24,6 +25,9 @@ export class InputManager {
 
   // Previous gamepad button states for edge detection
   private prevGamepadButtons: boolean[] = [];
+
+  /** Called for Esc / P / the controller's Start button. */
+  public onPause: (() => void) | null = null;
 
   // Swipe tracking on canvas
   private touchStartX = 0;
@@ -216,6 +220,8 @@ export class InputManager {
     if (justPressed(8)) {
       this.queuedFlee = true;
     }
+    if (justPressed(9)) this.onPause?.();
+    if (buttons.some((v, i) => v && !this.prevGamepadButtons[i])) markDevice('gamepad');
 
     this.prevGamepadButtons = buttons;
   }
@@ -263,8 +269,11 @@ export class InputManager {
       this.queuedGiveGarment = 1;
       this.queuedBoonIndex = 1;
     }
-    if (code === 'Escape' || code === 'KeyX') {
+    if (code === 'KeyX') {
       this.queuedFlee = true;
+    }
+    if (code === 'Escape' || code === 'KeyP') {
+      this.onPause?.();
     }
   };
 

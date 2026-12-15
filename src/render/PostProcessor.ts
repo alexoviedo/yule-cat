@@ -157,6 +157,8 @@ export class PostProcessor {
   private smoothDanger = 0.0;
   private smoothSpeedStreak = 0.0;
   private flashTimer = 0.0;
+  private dprCap = 1.5;
+  private bloomOn = true;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -206,9 +208,15 @@ export class PostProcessor {
     }
   }
 
+  public setQuality(tier: 'high' | 'medium' | 'low'): void {
+    this.dprCap = tier === 'high' ? 1.5 : tier === 'medium' ? 1.25 : 1;
+    this.bloomOn = tier !== 'low';
+    if (this.bloomPass) this.bloomPass.enabled = this.bloomOn;
+  }
+
   public setSize(width: number, height: number): void {
     if (!this.composer) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(width, height);
     if (this.bloomPass) {

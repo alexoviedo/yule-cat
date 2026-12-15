@@ -3,6 +3,8 @@
  * and an iOS "Add to Home Screen" hint (iPhone Safari has no element fullscreen).
  */
 
+import { settings } from './settings';
+
 const ua = navigator.userAgent;
 export const isIOS =
   /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -55,6 +57,7 @@ export function toggleFullscreen(): void {
 }
 
 export function vibrate(pattern: number | number[]): void {
+  if (!settings.vibration) return;
   try {
     navigator.vibrate?.(pattern);
   } catch {

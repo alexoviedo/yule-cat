@@ -95,8 +95,8 @@ export interface PaintedAssets {
   yuleLads: Record<BoonId, THREE.CanvasTexture>;
 }
 
-export function loadPaintedAssets(maxAnisotropy: number): PaintedAssets {
-  const loader = new THREE.TextureLoader();
+export function loadPaintedAssets(maxAnisotropy: number, manager?: THREE.LoadingManager): PaintedAssets {
+  const loader = new THREE.TextureLoader(manager);
   const baseUrl = import.meta.env.BASE_URL || './';
   const resolveAssetUrl = (url: string): string =>
     url.startsWith('/') ? `${baseUrl}${url.slice(1)}` : url;

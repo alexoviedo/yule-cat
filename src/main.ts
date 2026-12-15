@@ -4,8 +4,12 @@ import { AutopilotBot } from './game/autopilot';
 import { InputManager } from './input';
 import { SceneManager } from './render/SceneManager';
 import { SoundEngine } from './audio/soundEngine';
-import { installAudioSettings } from './ui/audioSettings';
-import { enterFullscreen, fullscreenSupported, installPhoneHints, installTouchGuards, vibrate } from './mobile';
+import * as THREE from 'three';
+import { createPauseMenu, createSettingsPanel, overlayOpen } from './ui/overlays';
+import { createGamepadNav } from './ui/gamepadNav';
+import { getDevice, markDevice } from './device';
+import { applySettings, loadAutoTier, saveAutoTier, settings, onSettingsChange } from './settings';
+import { enterFullscreen, fullscreenSupported, installPhoneHints, installTouchGuards, isFullscreen, vibrate } from './mobile';
 import { UIManager } from './ui/UIManager';
 import { renderCaughtEyeToCanvas } from './art/catTextures';
 import {
@@ -38,14 +42,72 @@ function bootstrap(): void {
   const sound = new SoundEngine();
   sound.setMuted(save.muted);
 
-  installAudioSettings(sound);
+  applySettings();
+  const settingsPanel = createSettingsPanel(sound);
   // A soft click on every UI button (the held touch pad has its own sounds).
   document.addEventListener('pointerdown', (e) => {
     const t = e.target as HTMLElement | null;
-    if (t?.closest('button') && !t.closest('[data-hold], #audio-modal input')) sound.ui();
+    if (t?.closest('button') && !t.closest('[data-hold]')) sound.ui();
   });
 
-  const scene = new SceneManager(canvasMount);
+  // --- Loading screen: real texture progress, then "tap to begin" (that tap also unlocks sound).
+  const loadingEl = document.getElementById('loading-screen')!;
+  const loadingBar = document.getElementById('loading-bar')!;
+  const loadingText = document.getElementById('loading-text')!;
+  const loadingBtn = document.getElementById('loading-start') as HTMLButtonElement;
+  let begun = false;
+  let assetsReady = false;
+  const manager = new THREE.LoadingManager();
+  manager.onProgress = (_url, loaded, total) => {
+    loadingBar.style.width = `${Math.round((loaded / Math.max(1, total)) * 100)}%`;
+    loadingText.textContent = `Painting the valley… ${loaded}/${total}`;
+  };
+  const showBegin = () => {
+    if (assetsReady) return;
+    assetsReady = true;
+    loadingBar.style.width = '100%';
+    loadingText.textContent = 'The valley is ready';
+    loadingBtn.classList.remove('hidden');
+    loadingBtn.focus({ preventScroll: true });
+  };
+  manager.onLoad = () => void Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2500))]).then(showBegin);
+  setTimeout(showBegin, 20000); // never trap the player behind a stuck asset
+
+  const scene = new SceneManager(canvasMount, manager);
+  const beginGame = () => {
+    if (begun || !assetsReady) return;
+    begun = true;
+    sound.unlock();
+    if (getDevice() === 'touch' && fullscreenSupported() && !isFullscreen()) void enterFullscreen();
+    loadingEl.classList.add('gone');
+    setTimeout(() => loadingEl.remove(), 900);
+  };
+  loadingBtn.addEventListener('click', beginGame);
+  window.addEventListener('keydown', (e) => {
+    if (!begun && assetsReady && (e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault();
+      beginGame();
+    }
+  });
+  const quality = { tier: (settings.quality === 'auto' ? loadAutoTier() ?? (matchMedia('(pointer: coarse)').matches ? 'medium' : 'high') : settings.quality) as 'high' | 'medium' | 'low' };
+  scene.setQuality(quality.tier);
+  let lastQuality = settings.quality;
+  const applyMotion = () => {
+    scene.motionScale = settings.reduceMotion ? 0.25 : 1;
+    if (settings.quality === 'auto' && lastQuality !== 'auto') {
+      // Back to Auto: forget the remembered tier and start from the device default again.
+      localStorage.removeItem('last_stitch_tier_v1');
+      quality.tier = matchMedia('(pointer: coarse)').matches ? 'medium' : 'high';
+      scene.setQuality(quality.tier);
+    }
+    lastQuality = settings.quality;
+    if (settings.quality !== 'auto') {
+      quality.tier = settings.quality;
+      scene.setQuality(quality.tier);
+    }
+  };
+  applyMotion();
+  onSettingsChange(applyMotion);
 
   let autopilotEnabled = false;
   let caughtTimer = 0;
@@ -132,11 +194,64 @@ function bootstrap(): void {
     onFarmDoorSlam: () => input.triggerFarmDoor(),
     onFarmGiveGarment: (idx: number) => input.triggerGiveGarment(idx),
     onFarmFlee: () => input.triggerFleeFarm(),
-    onChooseBoon: (idx: number) => input.triggerChooseBoon(idx)
+    onChooseBoon: (idx: number) => input.triggerChooseBoon(idx),
+    onPause: () => togglePause()
+  });
+
+  // --- Pause: Esc / P / Start / the HUD button; automatic when the tab is hidden.
+  let paused = false;
+  let gameTime = 0;
+  const pausablePhases = ['road', 'farm', 'yule_lad', 'midnight'];
+  const pauseMenu = createPauseMenu({
+    onResume: () => setPaused(false),
+    onRestart: () => {
+      setPaused(false);
+      startRun(1);
+    },
+    onSettings: () => settingsPanel.open(),
+    onHub: () => {
+      setPaused(false);
+      returnToHub();
+    }
+  });
+  const setPaused = (p: boolean) => {
+    if (p === paused) return;
+    if (p && !pausablePhases.includes(sim.phase)) return;
+    paused = p;
+    sound.setPaused(p);
+    if (p) pauseMenu.show();
+    else {
+      pauseMenu.hide();
+      settingsPanel.close();
+    }
+  };
+  const togglePause = () => {
+    if (!begun) return;
+    if (settingsPanel.isOpen()) settingsPanel.close();
+    else if (paused) setPaused(false);
+    else if (pausablePhases.includes(sim.phase)) setPaused(true);
+  };
+  input.onPause = togglePause;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) setPaused(true);
+  });
+  window.addEventListener('pagehide', () => setPaused(true));
+  const nav = createGamepadNav({
+    active: () => overlayOpen() || ['hub', 'yule_lad', 'victory'].includes(sim.phase),
+    root: () =>
+      document.querySelector<HTMLElement>('#settings-modal:not(.hidden) .overlay-card') ??
+      document.querySelector<HTMLElement>('#pause-modal:not(.hidden) .overlay-card') ??
+      (document.querySelector('#loading-screen:not(.gone)') as HTMLElement | null) ??
+      uiRoot,
+    onBack: () => {
+      if (settingsPanel.isOpen()) settingsPanel.close();
+      else if (paused) setPaused(false);
+    }
   });
 
   // Allow Space / Enter from Hub/Victory to advance immediately
   window.addEventListener('keydown', (e) => {
+    if (!begun || overlayOpen()) return;
     if (sim.phase === 'hub' && (e.code === 'Enter' || e.code === 'Space')) {
       e.preventDefault();
       startRun(1);
@@ -149,12 +264,39 @@ function bootstrap(): void {
   let lastTime = performance.now();
   let hitStopTimer = 0;
 
+  // Auto quality: if frames stay slow while playing, step the render cost down (never back up).
+  const gov = { avg: 1 / 60, slowFor: 0, cooldownUntil: 0, since: 0, last: 0 };
+  const governQuality = (now: number, _dt: number, phase: string) => {
+    const raw = gov.last ? (now - gov.last) / 1000 : 0; // real frame time (the sim dt is clamped)
+    gov.last = now;
+    if (settings.quality !== 'auto' || paused || !begun) {
+      gov.slowFor = 0;
+      gov.since = 0;
+      return;
+    }
+    if (!gov.since) gov.since = now;
+    const dt = raw;
+    if (now - gov.since < 6000 || dt > 0.4 || dt <= 0 || phase === 'caught') return; // let shaders compile; ignore tab hitches
+    gov.avg += (dt - gov.avg) * 0.08;
+    gov.slowFor = gov.avg > 1 / 40 ? gov.slowFor + dt : 0;
+    if (gov.slowFor > 2.5 && now > gov.cooldownUntil && quality.tier !== 'low') {
+      quality.tier = quality.tier === 'high' ? 'medium' : 'low';
+      scene.setQuality(quality.tier);
+      saveAutoTier(quality.tier);
+      gov.slowFor = 0;
+      gov.avg = 1 / 60;
+      gov.cooldownUntil = now + 5000;
+    }
+  };
+
   const frameLoop = (now: number) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
-    const elapsed = now / 1000;
+    if (!paused) gameTime += dt;
+    const elapsed = gameTime;
+    nav.poll(now);
 
-    // Poll player input or autopilot bot
+    // Poll player input or autopilot bot (the queue is drained while paused so nothing fires on resume)
     const userInput = input.pollFrame();
     const snapBefore = sim.getSnapshot();
     const activeInput =
@@ -165,10 +307,10 @@ function bootstrap(): void {
         ? bot.computeInput(snapBefore, dt)
         : userInput;
 
-    let simDt = dt;
-    if (hitStopTimer > 0) {
+    let simDt = paused || !begun ? 0 : dt;
+    if (hitStopTimer > 0 && !paused) {
       hitStopTimer = Math.max(0, hitStopTimer - dt);
-      simDt = 0;
+      simDt = settings.reduceMotion ? simDt : 0;
     }
 
     if (simDt > 0) {
@@ -178,8 +320,10 @@ function bootstrap(): void {
 
     // Process simulation audio, UI toasts & camera shake events
     const events = sim.consumeEvents();
-    sound.handleEvents(events);
-    sound.updateContinuous(snapshot, dt);
+    if (!paused) {
+      sound.handleEvents(events);
+      sound.updateContinuous(snapshot, dt);
+    }
     ui.pushEvents(events, dt);
 
     for (const ev of events) {
@@ -249,7 +393,8 @@ function bootstrap(): void {
     vignetteLayer.classList.toggle('danger', inDanger);
 
     // Render 2.5D Three.js scene and sync picture-book UI
-    scene.render(snapshot, dt, elapsed);
+    scene.render(snapshot, paused ? 0 : dt, elapsed);
+    governQuality(now, dt, snapshot.phase);
     ui.render(snapshot, save, autopilotEnabled);
 
     if (pauseAtSec !== null && Number.isFinite(pauseAtSec) && snapshot.phaseTimer >= pauseAtSec) {
@@ -263,4 +408,5 @@ function bootstrap(): void {
   requestAnimationFrame(frameLoop);
 }
 
-bootstrap();
+// Let the loading screen paint before the heavy synchronous setup starts.
+requestAnimationFrame(() => setTimeout(bootstrap, 30));

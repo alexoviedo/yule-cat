@@ -158,7 +158,7 @@ export class SceneManager {
   private resizeObserver: ResizeObserver | null = null;
   private lastGluggaRuneTimer = 0;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, loadingManager?: THREE.LoadingManager) {
     this.container = container;
 
     // WebGL2 with automatic WebGL1 fallback (Xbox Edge safe)
@@ -204,7 +204,7 @@ export class SceneManager {
       this.propLightPool.push(pl);
     }
 
-    this.assets = loadPaintedAssets(this.renderer.capabilities.getMaxAnisotropy());
+    this.assets = loadPaintedAssets(this.renderer.capabilities.getMaxAnisotropy(), loadingManager);
 
     // === 1. ROCK-STEADY MULTI-LAYER PANORAMIC PARALLAX ===
     this.assets.valleySky.repeat.set(2, 1);
@@ -959,12 +959,23 @@ export class SceneManager {
     window.addEventListener('resize', this.handleResize);
   }
 
+  /** 1 = full screen shake and flashes; lower for the "reduce motion" setting. */
+  public motionScale = 1;
+
   public addCameraShake(amount: number): void {
-    this.cameraRig.addShake(amount);
+    this.cameraRig.addShake(amount * this.motionScale);
   }
 
   public triggerVisualFlash(intensity = 0.65, colorHex = 0xffd46a): void {
-    this.postProcessor.triggerFlash(intensity, colorHex);
+    this.postProcessor.triggerFlash(intensity * (this.motionScale < 1 ? 0.3 : 1), colorHex);
+  }
+
+  /** Render resolution and post-processing cost: high (default), medium, low (no bloom, 1x pixels). */
+  public setQuality(tier: 'high' | 'medium' | 'low'): void {
+    const cap = tier === 'high' ? 2 : tier === 'medium' ? 1.5 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    this.postProcessor.setQuality(tier);
+    this.handleResize();
   }
 
   public spawnSnowBurstWorld(

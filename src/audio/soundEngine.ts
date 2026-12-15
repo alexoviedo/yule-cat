@@ -298,6 +298,15 @@ export class SoundEngine {
     g.setTargetAtTime(1, now + seconds, 0.5);
   }
 
+  /** Pause: duck everything to a muffled murmur (the context stays running so resume is instant). */
+  public setPaused(paused: boolean): void {
+    if (!this.ctx || !this.ambBus || !this.sfxBus) return;
+    const t = this.ctx.currentTime;
+    this.ambBus.gain.setTargetAtTime(paused ? 0.15 : 0.9, t, 0.1);
+    this.sfxBus.gain.setTargetAtTime(paused ? 0.3 : this.volumes.sfx, t, 0.1);
+    if (this.duckGain) this.duckGain.gain.setTargetAtTime(paused ? 0.3 : 1, t, 0.2);
+  }
+
   /** Plays a clean UI click (called from a document-level button listener). */
   public ui(kind: 'click' | 'soft' = 'click'): void {
     if (!this.ctx) return;

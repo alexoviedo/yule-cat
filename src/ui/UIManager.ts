@@ -14,6 +14,7 @@ import {
   SIM_CONFIG
 } from '../game/config';
 import { getUpgradeCost } from '../storage';
+import { cap, controlsWhisper, getDevice } from '../device';
 import { bindHoldDelegate, fullscreenSupported, toggleFullscreen } from '../mobile';
 
 export interface UICallbacks {
@@ -32,6 +33,7 @@ export interface UICallbacks {
   onFarmGiveGarment: (index: number) => void;
   onFarmFlee: () => void;
   onChooseBoon: (index: number) => void;
+  onPause: () => void;
 }
 
 const ROMAN_STOP = ['I', 'II', 'III'] as const;
@@ -100,7 +102,7 @@ export class UIManager {
     save: SaveData,
     autopilotEnabled: boolean
   ): void {
-    const key = this.computeStructureKey(snapshot, save, autopilotEnabled);
+    const key = this.computeStructureKey(snapshot, save, autopilotEnabled) + '|' + getDevice();
     if (key !== this.lastStructureKey) {
       this.lastStructureKey = key;
       this.rebuildDOM(snapshot, save, autopilotEnabled);
@@ -268,7 +270,7 @@ export class UIManager {
             <span>·</span>
             <span>Nights<strong>${save.nightsSurvived}</strong></span>
             <button id="btn-mute" class="btn btn-ghost interactive">${save.muted ? 'Muted' : 'Audio'}</button>
-            <button id="btn-audio-settings" class="btn btn-ghost interactive">Mix</button>
+            <button id="btn-audio-settings" class="btn btn-ghost interactive">Settings</button>
             ${fullscreenSupported() ? '<button id="btn-fs" class="btn btn-ghost interactive">Fullscreen</button>' : ''}
             <button id="btn-autopilot" class="btn btn-ghost interactive">${autopilot ? 'Auto: ON' : 'Auto: OFF'}</button>
           </div>
@@ -286,12 +288,7 @@ export class UIManager {
             </div>
 
             <div class="hub-cta-wrap">
-              <div class="controls-whisper">
-                <kbd class="keycap">SPACE</kbd> Jump &nbsp;·&nbsp;
-                <kbd class="keycap">S</kbd> Slide &nbsp;·&nbsp;
-                <kbd class="keycap">E</kbd> Decoy &nbsp;·&nbsp;
-                <kbd class="keycap">Q</kbd> Knit
-              </div>
+              <div class="controls-whisper">${controlsWhisper()}</div>
               <button id="btn-start-run" class="btn btn-primary interactive">
                 Step Into the Snow
               </button>
@@ -427,12 +424,12 @@ export class UIManager {
       (s.cat.attack.stage === 'telegraph' || s.cat.attack.stage === 'active')
     ) {
       const cues: Record<string, { tell: string; key: string; action: string }> = {
-        swipe: { tell: 'Amber eyes flare — Swipe', key: 'SPACE', action: 'JUMP' },
-        bite: { tell: 'Jaws open wide — Bite', key: 'S', action: 'SLIDE' },
+        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'JUMP' },
+        bite: { tell: 'Jaws open wide — Bite', key: cap('slide'), action: 'SLIDE' },
         pounce: { tell: 'Shadow crouches — Pounce', key: '', action: 'KEEP RUNNING' },
         gust: {
           tell: 'Deep winter inhale — Gust',
-          key: s.garments.includes('scarf') ? '' : 'HOLD S',
+          key: s.garments.includes('scarf') ? '' : cap('brace'),
           action: s.garments.includes('scarf') ? 'SCARF GLIDE' : 'BRACE'
         }
       };
@@ -442,7 +439,7 @@ export class UIManager {
         <div class="attack-callout">
           <div class="callout-tell">${c.tell}${sightTag}</div>
           <div class="callout-action">
-            ${c.key ? `<kbd class="keycap">${c.key}</kbd>` : ''}
+            ${c.key}
             <span>${c.action}</span>
           </div>
         </div>
@@ -486,7 +483,7 @@ export class UIManager {
           <div class="road-footer-stack">
             ${
               keyHintVisible
-                ? `<div class="road-key-whisper"><kbd class="keycap">SPACE</kbd> Jump · <kbd class="keycap">S</kbd> Slide · <kbd class="keycap">E</kbd> Decoy · Hold <kbd class="keycap">Q</kbd> Knit</div>`
+                ? `<div class="road-key-whisper">${controlsWhisper()}</div>`
                 : ''
             }
             <div class="road-thread-wrap">
@@ -540,6 +537,7 @@ export class UIManager {
             <button id="btn-hud-auto" class="btn btn-ghost interactive">Auto: ${autopilot ? 'ON' : 'OFF'}</button>
             <button id="btn-hud-mute" class="btn btn-ghost interactive">${save.muted ? 'Muted' : 'Audio'}</button>
             ${fullscreenSupported() ? '<button id="btn-hud-fs" class="btn btn-ghost interactive">&#x26F6;</button>' : ''}
+            <button id="btn-hud-pause" class="btn btn-ghost interactive" aria-label="Pause">&#10074;&#10074;</button>
             <button id="btn-hud-hub" class="btn btn-ghost interactive">Hearth</button>
           </div>
         </div>
@@ -564,6 +562,7 @@ export class UIManager {
       this.callbacks.onToggleMute();
       this.blurActive();
     });
+    this.root.querySelector('#btn-hud-pause')?.addEventListener('click', () => this.callbacks.onPause());
     this.root.querySelector('#btn-hud-fs')?.addEventListener('click', () => toggleFullscreen());
     this.root.querySelector('#btn-hud-hub')?.addEventListener('click', () => {
       this.blurActive();
@@ -690,7 +689,7 @@ export class UIManager {
         const b = BOONS[id];
         return `
           <button class="boon-choice interactive" data-boon-idx="${idx}">
-            <span class="boon-key">KEY ${idx + 1} · CHOOSE</span>
+            <span class="boon-key">${getDevice() === 'touch' ? 'TAP TO CHOOSE' : `${cap(idx === 0 ? 'boon1' : 'boon2')} · CHOOSE`}</span>
             <h3>${b.ladName}</h3>
             <div class="boon-role">${b.title} — ${b.shortTag}</div>
             <p>${b.description}</p>
