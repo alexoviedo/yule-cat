@@ -80,6 +80,19 @@ export interface PaintedAssets {
   propGateSideFront: THREE.Texture;
   snowDrift: THREE.Texture;
 
+  // Batch 2 & 3 painted obstacle, set-piece, and theme parallax assets
+  propFrozenStream: THREE.Texture;
+  propSnowball: THREE.Texture;
+  propSheep: THREE.Texture;
+  propLogSled: THREE.Texture;
+  propPineBranch: THREE.Texture;
+  propPlankBridge: THREE.Texture;
+  propSledRide: THREE.Texture;
+  birchMountains: THREE.Texture;
+  birchMidground: THREE.Texture;
+  fellMountains: THREE.Texture;
+  fellMidground: THREE.Texture;
+
   // Procedural soft atmospheric & utility FX textures
   eyeFlare: THREE.CanvasTexture;
   warmGlow: THREE.CanvasTexture;
@@ -188,6 +201,17 @@ export function loadPaintedAssets(maxAnisotropy: number, manager?: THREE.Loading
     propGateSideBack: loadTex('/assets/prop_gate_side_back.png'),
     propGateSideFront: loadTex('/assets/prop_gate_side_front.png'),
     snowDrift: loadTex('/assets/prop_snowdrift.png'),
+    propFrozenStream: loadTex('/assets/props/prop_frozen_stream.png'),
+    propSnowball: loadTex('/assets/props/prop_snowball.png'),
+    propSheep: loadTex('/assets/props/prop_sheep.png'),
+    propLogSled: loadTex('/assets/props/prop_log_sled.png'),
+    propPineBranch: loadTex('/assets/props/prop_pine_branch.png'),
+    propPlankBridge: loadTex('/assets/props/prop_plank_bridge.png'),
+    propSledRide: loadTex('/assets/props/prop_sled_ride.png'),
+    birchMountains: loadTex('/assets/birch/birch_mountains.png', true, false),
+    birchMidground: loadTex('/assets/birch/birch_midground.png', true, false),
+    fellMountains: loadTex('/assets/fell/fell_mountains.png', true, false),
+    fellMidground: loadTex('/assets/fell/fell_midground.png', true, false),
 
     eyeFlare: makeEyeFlare(),
     warmGlow: makeWarmGlow(),
