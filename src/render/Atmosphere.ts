@@ -573,7 +573,7 @@ export class Atmosphere {
         const mat = m.material as THREE.MeshBasicMaterial;
         mat.color.setHex(em.color);
         mat.opacity = Math.min(0.5, 0.2 + em.intensity * 0.06) * flick * (1 - this.dim * 0.4);
-        if (q !== 'low' && em.y > 1.2 && shaftUsed < this.shafts.length) {
+        if (false && q !== 'low' && em.y > 1.2 && shaftUsed < this.shafts.length) { // road light shafts read as thin vertical lines; disabled
           const s = this.shafts[shaftUsed++];
           s.visible = true;
           s.position.set(em.x, em.y, em.z + 0.8);
@@ -768,7 +768,7 @@ export class Atmosphere {
       let strength = best * 0.55;
       if (eyeS > best) { col = 0xffa626; strength = eyeS * 0.8; }
       g.position.set(p.position.x, 0.2, p.position.z + 0.1);
-      g.scale.set(0.5 + strength, 1.1 + strength * 0.9, 1);
+      g.scale.set(1.6 + strength * 1.4, 0.9 + strength * 0.7, 1);
       g.rotation.x = 0;
       const gm = g.material as THREE.MeshBasicMaterial;
       gm.color.setHex(col);
