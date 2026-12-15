@@ -89,7 +89,7 @@ function bootstrap(): void {
       beginGame();
     }
   });
-  const quality = { tier: (settings.quality === 'auto' ? loadAutoTier() ?? (matchMedia('(pointer: coarse)').matches ? 'medium' : 'high') : settings.quality) as 'high' | 'medium' | 'low' };
+  const quality = { tier: (settings.quality === 'auto' ? loadAutoTier() ?? (matchMedia('(pointer: coarse)').matches || /Xbox|PlayStation|SMART-TV|Tizen|WebOS/i.test(navigator.userAgent) ? 'medium' : 'high') : settings.quality) as 'high' | 'medium' | 'low' };
   scene.setQuality(quality.tier);
   let lastQuality = settings.quality;
   const applyMotion = () => {
@@ -97,7 +97,7 @@ function bootstrap(): void {
     if (settings.quality === 'auto' && lastQuality !== 'auto') {
       // Back to Auto: forget the remembered tier and start from the device default again.
       localStorage.removeItem('last_stitch_tier_v1');
-      quality.tier = matchMedia('(pointer: coarse)').matches ? 'medium' : 'high';
+      quality.tier = matchMedia('(pointer: coarse)').matches || /Xbox|PlayStation|SMART-TV|Tizen|WebOS/i.test(navigator.userAgent) ? 'medium' : 'high';
       scene.setQuality(quality.tier);
     }
     lastQuality = settings.quality;
@@ -352,7 +352,30 @@ function bootstrap(): void {
     }
   };
 
+  // ?perf=1 shows a small diagnostics overlay (fps, frame time, resolution, draw calls)
+  let perfEl: HTMLElement | null = null;
+  let perfFrames = 0;
+  let perfLast = performance.now();
+  let perfWorst = 0;
+  if (new URLSearchParams(window.location.search).has('perf')) {
+    perfEl = document.createElement('div');
+    perfEl.style.cssText =
+      'position:fixed;left:6px;bottom:6px;z-index:99999;font:12px monospace;color:#9f9;background:rgba(0,0,0,.65);padding:4px 7px;border-radius:6px;pointer-events:none;white-space:pre';
+    document.body.appendChild(perfEl);
+  }
+
   const frameLoop = (now: number) => {
+    if (perfEl) {
+      perfFrames++;
+      perfWorst = Math.max(perfWorst, now - lastTime);
+      if (now - perfLast >= 1000) {
+        const gl = scene.getStats();
+        perfEl.textContent = `${Math.round((perfFrames * 1000) / (now - perfLast))} fps  worst ${Math.round(perfWorst)} ms\n${gl}`;
+        perfFrames = 0;
+        perfLast = now;
+        perfWorst = 0;
+      }
+    }
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     const snapBefore = sim.getSnapshot();

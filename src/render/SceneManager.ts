@@ -296,11 +296,11 @@ export class SceneManager {
 
     // WebGL2 with automatic WebGL1 fallback (Xbox Edge safe)
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false, // everything is drawn through the post-processing chain, so MSAA on the canvas would be wasted fill-rate
       alpha: false,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(1);
     this.renderer.setSize(
       container.clientWidth || window.innerWidth,
       container.clientHeight || window.innerHeight
@@ -1127,8 +1127,7 @@ export class SceneManager {
 
   /** Render resolution and post-processing cost: high (default), medium, low (no bloom, 1x pixels). */
   public setQuality(tier: 'high' | 'medium' | 'low'): void {
-    const cap = tier === 'high' ? 2 : tier === 'medium' ? 1.5 : 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    this.qualityTier = tier;
     this.postProcessor.setQuality(tier);
     this.atmo.setQuality(tier);
     this.catRig.qualityTier = tier;
@@ -2522,13 +2521,36 @@ export class SceneManager {
     (this.burstPoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  private qualityTier: 'high' | 'medium' | 'low' = 'high';
+
+  /** Diagnostics for the ?perf overlay. */
+  public getStats(): string {
+    const i = this.renderer.info;
+    const c = this.renderer.domElement;
+    return `${this.qualityTier} ${c.width}x${c.height} dpr${this.renderer.getPixelRatio().toFixed(2)} calls ${i.render.calls} tris ${i.render.triangles} tex ${i.memory.textures} geo ${i.memory.geometries}`;
+  }
+
+  /**
+   * One shared pixel ratio for the canvas AND the post chain, capped by a total-pixel budget.
+   * A TV/console browser can report a 1080p page at DPR 2 (4K+); without a budget the finishing
+   * shader would run on ~8 million pixels every frame.
+   */
+  private computePixelRatio(w: number, h: number): number {
+    const budget = this.qualityTier === 'high' ? 2.1e6 : this.qualityTier === 'medium' ? 1.8e6 : 0.85e6;
+    const cap = this.qualityTier === 'high' ? 2 : this.qualityTier === 'medium' ? 1.5 : 1;
+    const byBudget = Math.sqrt(budget / Math.max(1, w * h));
+    return Math.max(0.5, Math.min(window.devicePixelRatio || 1, cap, byBudget));
+  }
+
   private handleResize = (): void => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    const dpr = this.computePixelRatio(w, h);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
-    this.postProcessor.setSize(w, h);
+    this.postProcessor.setSize(w, h, dpr);
   };
 
   public dispose(): void {
