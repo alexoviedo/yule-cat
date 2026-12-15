@@ -68,6 +68,46 @@ export class UIManager {
       slide: callbacks.onTouchSlide,
       knit: callbacks.onTouchQuickKnit
     });
+    this.installTapRescue();
+  }
+
+  /**
+   * The UI is rebuilt whenever game state changes (attack stage, paw prints, toasts...). If that
+   * happens between finger-down and finger-up the browser drops the click, because the pressed
+   * button no longer exists. So: remember what was pressed, and if it was replaced, re-fire the
+   * click on its identical replacement under the finger.
+   */
+  private installTapRescue(): void {
+    const sig = (el: Element): string =>
+      `${el.tagName}|${el.id}|${el.className}|${(el.textContent || '').trim().slice(0, 40)}`;
+    const pressed = new Map<number, { el: Element; sig: string }>();
+    const pick = (t: EventTarget | null): Element | null =>
+      t instanceof Element ? t.closest('button, [role=button], .interactive') : null;
+    this.root.addEventListener(
+      'pointerdown',
+      (e) => {
+        const el = pick(e.target);
+        if (el) pressed.set(e.pointerId, { el, sig: sig(el) });
+      },
+      true
+    );
+    const finish = (e: PointerEvent, cancel: boolean): void => {
+      const rec = pressed.get(e.pointerId);
+      pressed.delete(e.pointerId);
+      if (!rec || cancel || rec.el.isConnected) return; // native click still works
+      const now = pick(document.elementFromPoint(e.clientX, e.clientY));
+      if (!now || sig(now) !== rec.sig || (now as HTMLButtonElement).disabled) return;
+      // Give the browser a moment to deliver its own click; only fire ours if it never arrives.
+      let native = false;
+      const seen = (): void => { native = true; };
+      window.addEventListener('click', seen, true);
+      window.setTimeout(() => {
+        window.removeEventListener('click', seen, true);
+        if (!native && now.isConnected) (now as HTMLElement).click();
+      }, 90);
+    };
+    window.addEventListener('pointerup', (e) => finish(e, false), true);
+    window.addEventListener('pointercancel', (e) => finish(e, true), true);
   }
 
   public pushEvents(events: SimEvent[], dt: number): void {

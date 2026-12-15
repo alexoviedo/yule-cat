@@ -683,7 +683,7 @@ export class Atmosphere {
     });
 
     // ---- Foreground silhouettes -------------------------------------------------------------
-    const fgOn = visible && !isMidnight && snap.phase !== 'yule_lad' && q !== 'low';
+    const fgOn = false; // foreground silhouettes removed
     if (!this.fgInit) {
       this.fgMinX = camX - 6;
       this.fg.forEach((f, i) => { f.mesh.position.x = camX + 4 - i * 9; this.fgJitter(f); });

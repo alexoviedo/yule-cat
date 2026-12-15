@@ -1484,3 +1484,9 @@ html.reduce-motion *::after {
     min-height: 42px;
   }
 }
+
+/* Comfortable tap targets for the HUD corner buttons */
+#btn-hud-pause, #btn-hud-fs, #btn-hud-hub, #btn-hud-auto, #btn-hud-mute {
+  min-width: 48px;
+  min-height: 48px;
+}
