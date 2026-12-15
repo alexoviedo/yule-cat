@@ -78,7 +78,11 @@ export function installTouchGuards(): void {
     'touchend',
     (e) => {
       const now = performance.now();
-      if (now - lastEnd < 350) e.preventDefault();
+      // Never swallow a touch that ends on a control: preventDefault here also cancels the click,
+      // which made quick repeated presses (or a tap right after releasing a held button) do nothing.
+      const t = e.target as Element | null;
+      const onControl = !!t?.closest?.('button, a, input, select, label, .interactive, [data-hold], [role=button], .overlay-modal');
+      if (!onControl && now - lastEnd < 350) e.preventDefault();
       lastEnd = now;
     },
     { passive: false }

@@ -72,42 +72,60 @@ export class UIManager {
   }
 
   /**
-   * The UI is rebuilt whenever game state changes (attack stage, paw prints, toasts...). If that
-   * happens between finger-down and finger-up the browser drops the click, because the pressed
-   * button no longer exists. So: remember what was pressed, and if it was replaced, re-fire the
-   * click on its identical replacement under the finger.
+   * Reliable touch taps. The browser's own click is fragile on phones: it is dropped when the
+   * button is rebuilt under the finger (the UI redraws on game-state changes), and iOS cancels it
+   * after a quick second tap. So for touch and pen we activate a button ourselves on pointer-up
+   * (if the finger is still on an identical button and did not drag) and swallow the browser's
+   * duplicate click. Mouse and keyboard keep the normal click.
    */
   private installTapRescue(): void {
     const sig = (el: Element): string =>
       `${el.tagName}|${el.id}|${el.className}|${(el.textContent || '').trim().slice(0, 40)}`;
-    const pressed = new Map<number, { el: Element; sig: string }>();
-    const pick = (t: EventTarget | null): Element | null =>
-      t instanceof Element ? t.closest('button, [role=button], .interactive') : null;
+    const pick = (t: EventTarget | null): HTMLButtonElement | null => {
+      const b = t instanceof Element ? (t.closest('button') as HTMLButtonElement | null) : null;
+      return b && !b.hasAttribute('data-hold') && !b.disabled ? b : null;
+    };
+    const pressed = new Map<number, { sig: string; x: number; y: number }>();
+    let lastSynth = 0;
+    let lastSig = '';
     this.root.addEventListener(
       'pointerdown',
       (e) => {
+        if (e.pointerType === 'mouse') return;
         const el = pick(e.target);
-        if (el) pressed.set(e.pointerId, { el, sig: sig(el) });
+        if (el) pressed.set(e.pointerId, { sig: sig(el), x: e.clientX, y: e.clientY });
       },
       true
     );
-    const finish = (e: PointerEvent, cancel: boolean): void => {
-      const rec = pressed.get(e.pointerId);
-      pressed.delete(e.pointerId);
-      if (!rec || cancel || rec.el.isConnected) return; // native click still works
-      const now = pick(document.elementFromPoint(e.clientX, e.clientY));
-      if (!now || sig(now) !== rec.sig || (now as HTMLButtonElement).disabled) return;
-      // Give the browser a moment to deliver its own click; only fire ours if it never arrives.
-      let native = false;
-      const seen = (): void => { native = true; };
-      window.addEventListener('click', seen, true);
-      window.setTimeout(() => {
-        window.removeEventListener('click', seen, true);
-        if (!native && now.isConnected) (now as HTMLElement).click();
-      }, 90);
-    };
-    window.addEventListener('pointerup', (e) => finish(e, false), true);
-    window.addEventListener('pointercancel', (e) => finish(e, true), true);
+    window.addEventListener(
+      'pointerup',
+      (e) => {
+        const rec = pressed.get(e.pointerId);
+        pressed.delete(e.pointerId);
+        if (!rec || e.pointerType === 'mouse') return;
+        if (Math.hypot(e.clientX - rec.x, e.clientY - rec.y) > 14) return;
+        const now = pick(document.elementFromPoint(e.clientX, e.clientY));
+        if (!now || sig(now) !== rec.sig) return;
+        lastSynth = performance.now();
+        lastSig = rec.sig;
+        now.click();
+      },
+      true
+    );
+    window.addEventListener('pointercancel', (e) => pressed.delete(e.pointerId), true);
+    // Swallow the browser's own click that follows a tap we already handled.
+    window.addEventListener(
+      'click',
+      (e) => {
+        if (!e.isTrusted || performance.now() - lastSynth > 600) return;
+        const b = pick(e.target);
+        if (b && sig(b) === lastSig) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+        }
+      },
+      true
+    );
   }
 
   public pushEvents(events: SimEvent[], dt: number): void {
