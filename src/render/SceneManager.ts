@@ -13,6 +13,7 @@ import { CatRig } from './CatRig';
 import { CameraRig } from './CameraRig';
 import { zToRenderOrder } from './depthOrder';
 import { LivingHub } from './LivingHub';
+import { Atmosphere } from './Atmosphere';
 import { PostProcessor } from './PostProcessor';
 import { ValleyDresser } from './ValleyDresser';
 import { WorldVFX } from './WorldVFX';
@@ -47,6 +48,8 @@ export class SceneManager {
   private readonly valleyDresser: ValleyDresser;
   private readonly livingHub: LivingHub;
   private readonly worldVFX: WorldVFX;
+  private readonly atmo: Atmosphere;
+  private readonly eyeTmp = new THREE.Vector3();
 
   // Motivated 3D Lighting Rig (Aurora Hemisphere + Moon Directional + 6-light Building/Lantern/Prop Pool)
   private readonly hemiLight: THREE.HemisphereLight;
@@ -376,6 +379,7 @@ export class SceneManager {
 
     this.worldVFX = new WorldVFX(this.assets);
     this.scene.add(this.worldVFX.root);
+    this.atmo = new Atmosphere(this.scene);
 
     // === 3. 60FPS SKELETAL QUADRUPED YULE CAT RIG ===
     this.catRig = new CatRig(this.assets);
@@ -975,6 +979,7 @@ export class SceneManager {
     const cap = tier === 'high' ? 2 : tier === 'medium' ? 1.5 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
     this.postProcessor.setQuality(tier);
+    this.atmo.setQuality(tier);
     this.handleResize();
   }
 
@@ -1016,10 +1021,23 @@ export class SceneManager {
 
   public triggerCleanStitchVFX(simX: number, y: number): void {
     this.worldVFX.triggerCleanStitchBurst(-simX, y);
+    this.atmo.stitchFlare(-simX, y, 0);
+  }
+
+  /** One-frame hit look: chromatic split, radial smear, desaturation (and lens ice on a heavy hit). */
+  public triggerImpact(strength = 0.8, colorHex = 0xff6a4a, ice = 0): void {
+    this.postProcessor.motionScale = this.motionScale;
+    this.postProcessor.triggerImpact(strength, colorHex);
+    if (ice > 0) this.postProcessor.triggerIce(ice);
+  }
+
+  public kickAurora(v = 0.5): void {
+    this.atmo.kickAurora(v);
   }
 
   public spawnWoolCollectWisp(simX: number, y: number, isMidnight: boolean): void {
     this.worldVFX.spawnWoolCollectWisp(isMidnight ? 0 : -simX, y + 0.9, isMidnight ? -2.2 : 0);
+    this.atmo.spawnThreads(isMidnight ? 0 : -simX, y + 0.9, isMidnight ? -2.2 : 0);
   }
 
   public render(snapshot: SimulationSnapshot, dt: number, time: number): void {
@@ -1118,6 +1136,11 @@ export class SceneManager {
         (this.scene.fog as THREE.FogExp2).color.setHex(0x213e56);
       }
 
+      // The world dims and shivers as the Cat nears (roar = brief flicker)
+      const shiver = 1 - this.atmo.dim * 0.22 - Math.max(0, snapshot.cat.jawOpen - 0.5) * 0.12 * (0.5 + 0.5 * Math.sin(time * 58));
+      this.hemiLight.intensity *= shiver;
+      this.moonLight.intensity *= shiver;
+
       // Snap our 6 reusable 3D PointLights to the nearest active cottages, lanterns, Farm doorway & wool pickups!
       let usedLights = 0;
       if (snapshot.phase === 'road') {
@@ -1214,7 +1237,7 @@ export class SceneManager {
           ? 0.48
           : 0.34;
       this.auroraMat.uniforms.uIntensity.value =
-        auroraBase * (1 - snapshot.whiteoutIntensity * 0.35);
+        auroraBase * (1 - snapshot.whiteoutIntensity * 0.35) * (1 + this.atmo.auroraBoost * 0.9);
 
       this.moonbeamMat.uniforms.uTime.value = time;
       this.moonbeamMat.uniforms.uOpacity.value =
@@ -1313,6 +1336,42 @@ export class SceneManager {
         this.spawnSnowBurstWorld(ev.worldX - 3.0, 4.6 + Math.random() * 1.6, -4.5, 4, 1.4, 0.5);
       }
     }
+
+    // === Painted atmosphere: shadows, light pools, weather, silhouettes, eye light ===
+    this.atmo.motionScale = this.motionScale;
+    this.postProcessor.motionScale = this.motionScale;
+    const catRoot = this.catRig.root.position;
+    this.catRig.getEyeWorld(this.eyeTmp, isMidnight);
+    const sx = isMidnight ? 0 : -snapshot.player.x;
+    this.atmo.update({
+      snapshot,
+      dt,
+      time,
+      camX,
+      camera: this.camera,
+      inHub,
+      isMidnight,
+      emitters: !inHub && (snapshot.phase === 'road' || isMidnight)
+        ? this.valleyDresser.getActiveLightSources(camX, 5)
+        : [],
+      siggaX: sx,
+      siggaY: snapshot.player.y,
+      siggaZ: isMidnight ? -2.2 : 0,
+      catX: catRoot.x,
+      catZ: catRoot.z,
+      eye: this.eyeTmp,
+      moonDirX: Math.sign(this.moonGroup.position.x - camX) || 1,
+      farmDoor: snapshot.phase === 'farm' ? { x: -snapshot.player.x + 4.1, z: -0.18 } : null
+    });
+    this.postProcessor.setDim(inHub ? 0 : this.atmo.dim);
+    // Amber eye halo: project the eye into screen space
+    this.eyeTmp.project(this.camera);
+    const onScreen = Math.abs(this.eyeTmp.x) < 1.05 && Math.abs(this.eyeTmp.y) < 1.05 && this.eyeTmp.z < 1;
+    this.postProcessor.setEye(
+      this.eyeTmp.x * 0.5 + 0.5,
+      this.eyeTmp.y * 0.5 + 0.5,
+      onScreen && !inHub ? this.atmo.eyeStrength * (0.5 + snapshot.cat.eyeFlare * 0.9) : 0
+    );
 
     this.postProcessor.render(snapshot, dt, time);
   }
@@ -1452,24 +1511,10 @@ export class SceneManager {
       this.siggaMat.uniforms.uOpacity.value = opacity;
 
       // Dynamic warm rim-light from nearby lanterns, farmhouse windows, and Yule Cat's amber eyes
-      let rimIntensity = 0.18;
-      let rimSide = 1.0;
-      if (snapshot.phase === 'farm') {
-        rimIntensity = 0.72 + Math.sin(time * 4.5) * 0.08;
-        rimSide = -1.0; // Warm golden farmhouse doorway on the left
-      } else {
-        const lantern = this.valleyDresser.getWarmLightProximity(worldX);
-        const catWarmth = Math.max(0, 1 - snapshot.cat.leash) * 0.55;
-        if (lantern.intensity > catWarmth) {
-          rimIntensity = 0.18 + lantern.intensity * 0.75;
-          rimSide = lantern.side;
-        } else {
-          rimIntensity = 0.18 + catWarmth;
-          rimSide = 1.0; // Cat looms behind Sigga on the right (+X)
-        }
-      }
-      this.siggaMat.uniforms.uRimIntensity.value = rimIntensity;
-      this.siggaMat.uniforms.uRimSide.value = rimSide;
+      this.siggaMat.uniforms.uRimIntensity.value = this.atmo.rimIntensity;
+      this.siggaMat.uniforms.uRimSide.value = this.atmo.rimSide;
+      (this.siggaMat.uniforms.uRimColor.value as THREE.Color).copy(this.atmo.rimColor);
+      (this.siggaMat.uniforms.uTint.value as THREE.Color).copy(this.atmo.tint);
       (this.siggaMat.uniforms.uAuroraColor.value as THREE.Color).copy(this.auroraColorLive);
       this.siggaMat.uniforms.uAuroraFill.value = snapshot.phase === 'farm' ? 0.12 : 0.24;
     }

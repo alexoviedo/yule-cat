@@ -25,7 +25,19 @@ const NordicFinishShader = {
     uSpeedStreak: { value: 0.0 },  // 0..1 radial dry-brush wind streaks during Midnight Frenzy
     uFlash: { value: 0.0 },        // brief golden/ice sparkle on clean stitch / wool / sweater save
     uFlashColor: { value: new THREE.Color(0xffd46a) },
-    uGrainStrength: { value: 0.022 }
+    uGrainStrength: { value: 0.022 },
+    uShadowTone: { value: new THREE.Color(0.97, 1.0, 1.08) },   // per-phase split toning
+    uLightTone: { value: new THREE.Color(1.03, 1.02, 0.97) },
+    uSat: { value: 1.0 },
+    uContrast: { value: 1.0 },
+    uDof: { value: 0.0 },          // fake depth of field (tilt-shift edge blur), quality gated
+    uEye: { value: new THREE.Vector3(0.5, 0.5, 0.0) }, // amber eye halo: uv.xy, strength
+    uHalo: { value: 1.0 },         // halo/anamorphic enabled (quality)
+    uImpact: { value: 0.0 },       // chromatic split + radial blur + desat + vignette pulse
+    uImpactColor: { value: new THREE.Color(0xff6a4a) },
+    uIce: { value: 0.0 },          // ice crystals creeping onto the lens
+    uDim: { value: 0.0 },          // world dims as the Cat nears
+    uPaper: { value: 0.5 }
   },
   vertexShader: `
     varying vec2 vUv;
@@ -47,7 +59,29 @@ const NordicFinishShader = {
     uniform float uFlash;
     uniform vec3 uFlashColor;
     uniform float uGrainStrength;
+    uniform vec3 uShadowTone;
+    uniform vec3 uLightTone;
+    uniform float uSat;
+    uniform float uContrast;
+    uniform float uDof;
+    uniform vec3 uEye;
+    uniform float uHalo;
+    uniform float uImpact;
+    uniform vec3 uImpactColor;
+    uniform float uIce;
+    uniform float uDim;
+    uniform float uPaper;
     varying vec2 vUv;
+
+    float vnoise(vec2 p) {
+      vec2 i = floor(p); vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453);
+      float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+      float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+      float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
 
     float hash12(vec2 p) {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -66,11 +100,34 @@ const NordicFinishShader = {
       float purrWave = sin(uTime * 34.0) * 0.6 + sin(uTime * 53.0) * 0.4;
       vec2 uvSample = vUv + dir * (purrWave * uDanger * uMidnight * smoothstep(0.32, 0.85, dist) * 0.0012);
 
-      float caAmt = (uDanger * uMidnight * 0.0026) * smoothstep(0.30, 0.84, dist);
+      float caAmt = (uDanger * uMidnight * 0.0026) * smoothstep(0.30, 0.84, dist) + uImpact * 0.011 * (0.4 + dist);
       float r = texture2D(tDiffuse, clamp(uvSample + dir * caAmt, 0.0, 1.0)).r;
       float g = texture2D(tDiffuse, clamp(uvSample, 0.0, 1.0)).g;
       float b = texture2D(tDiffuse, clamp(uvSample - dir * caAmt, 0.0, 1.0)).b;
       vec3 col = vec3(r, g, b);
+
+      // Fake depth of field: soft tilt-shift blur on the top and bottom bands (far sky / near snow),
+      // sharp where Sigga and the Cat live. Four diagonal taps only where the mask is non-zero.
+      float dofMask = smoothstep(0.26, 0.5, abs(vUv.y - 0.44)) * uDof;
+      if (dofMask > 0.02) {
+        vec2 px1 = dofMask * 2.4 / uResolution;
+        vec3 acc = col;
+        acc += texture2D(tDiffuse, clamp(uvSample + vec2(px1.x, px1.y), 0.0, 1.0)).rgb;
+        acc += texture2D(tDiffuse, clamp(uvSample + vec2(-px1.x, px1.y), 0.0, 1.0)).rgb;
+        acc += texture2D(tDiffuse, clamp(uvSample + vec2(px1.x, -px1.y), 0.0, 1.0)).rgb;
+        acc += texture2D(tDiffuse, clamp(uvSample + vec2(-px1.x, -px1.y), 0.0, 1.0)).rgb;
+        col = mix(col, acc * 0.2, clamp(dofMask * 1.4, 0.0, 0.85));
+      }
+
+      // Impact: radial smear for a frame when the Cat swipes or Sigga is hit
+      if (uImpact > 0.02) {
+        vec3 acc2 = col;
+        vec2 rd = -center * uImpact * 0.045;
+        acc2 += texture2D(tDiffuse, clamp(vUv + rd, 0.0, 1.0)).rgb;
+        acc2 += texture2D(tDiffuse, clamp(vUv + rd * 2.0, 0.0, 1.0)).rgb;
+        acc2 += texture2D(tDiffuse, clamp(vUv + rd * 3.0, 0.0, 1.0)).rgb;
+        col = mix(col, acc2 * 0.25, clamp(uImpact * 0.8, 0.0, 0.7));
+      }
 
       // Clean cold-press watercolor paper grain (light & tactile)
       vec2 px = vUv * uResolution;
@@ -82,6 +139,11 @@ const NordicFinishShader = {
       float weave = (sin(pBoil.x * 0.82) * 0.5 + sin(pBoil.y * 0.82) * 0.5) * 0.35;
       float brushGrain = (hash12(floor(pBoil * vec2(0.38, 0.72)) + boilStep * 0.13) - 0.5);
       col += (weave * 0.005 + brushGrain * uGrainStrength) * (0.45 + 0.55 * col);
+      // Soft hand-made paper mottling + a few long dry fibres
+      float mott = vnoise(vUv * uResolution * 0.018) * 0.6 + vnoise(vUv * uResolution * 0.07) * 0.4;
+      float fibre = pow(vnoise(vec2(px.x * 0.012 + px.y * 0.002, px.y * 0.35)), 6.0);
+      col *= 1.0 + (mott - 0.5) * 0.05 * uPaper;
+      col += fibre * 0.012 * uPaper;
 
       // Luminous Christmas Eve Storybook Color Arc (echoing reference cobalt/slate-teal + warm glow!)
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -94,6 +156,12 @@ const NordicFinishShader = {
       vec3 hearthTint = vec3(1.08, 1.00, 0.91);
       vec3 finalTint = mix(arcTint, hearthTint, clamp(uWarmth * 0.5 + 0.25, 0.0, 1.0));
       col *= mix(finalTint, vec3(1.0), smoothstep(0.32, 0.88, luma));
+
+      // Per-phase split toning, saturation and contrast (dusk gold / deep blue / aurora violet / cold white)
+      float l2 = dot(col, vec3(0.299, 0.587, 0.114));
+      col *= mix(uShadowTone, uLightTone, smoothstep(0.18, 0.78, l2));
+      col = mix(vec3(l2), col, uSat);
+      col = (col - 0.5) * uContrast + 0.5;
 
       // Gentle storybook shadow lift on Stops 1-3 so snow & scene never crush into dark horror
       float lift = (1.0 - uMidnight) * 0.032;
@@ -130,6 +198,36 @@ const NordicFinishShader = {
       // Brief golden/ice spark flash (clean stitch, sweater save, gate slam)
       col += uFlashColor * uFlash * (0.12 + 0.20 * smoothstep(0.2, 0.85, dist));
 
+      // The world dims and chills as the Cat closes in
+      col *= 1.0 - uDim * 0.2;
+      col = mix(col, col * vec3(0.9, 0.97, 1.08), uDim);
+
+      // Amber eye: soft halo ring plus a faint horizontal anamorphic streak (the focal point)
+      if (uEye.z > 0.01 && uHalo > 0.5) {
+        vec2 ed = vUv - uEye.xy;
+        ed.x *= uResolution.x / uResolution.y;
+        float er = length(ed);
+        float halo = exp(-er * er * 38.0) * 0.20 + smoothstep(0.17, 0.12, er) * smoothstep(0.08, 0.12, er) * 0.07;
+        float streakA = exp(-abs(ed.y) * 120.0) * exp(-abs(ed.x) * 3.4) * 0.34;
+        col += vec3(1.0, 0.66, 0.2) * (halo + streakA) * uEye.z;
+      }
+
+      // Lens ice: crystalline feathers growing in from the corners
+      if (uIce > 0.01) {
+        float cell = vnoise(vUv * uResolution * 0.035);
+        float edgeM = smoothstep(0.30, 0.86, dist) * uIce;
+        float crystal = smoothstep(0.50, 0.72, cell + edgeM * 0.9 - 0.25);
+        col = mix(col, vec3(0.86, 0.94, 1.0), crystal * edgeM * 0.55);
+      }
+
+      // Impact: desaturate, tint, and pulse the vignette for a heartbeat
+      if (uImpact > 0.02) {
+        float l3 = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(l3), uImpact * 0.45);
+        col = mix(col, col * (vec3(1.0) + uImpactColor * 0.5), uImpact * 0.35);
+        col *= 1.0 - uImpact * 0.38 * smoothstep(0.28, 0.9, dist);
+      }
+
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `
@@ -159,6 +257,19 @@ export class PostProcessor {
   private flashTimer = 0.0;
   private dprCap = 1.5;
   private bloomOn = true;
+  private haloOn = true;
+  private dofOn = true;
+  public motionScale = 1;
+  private impact = 0;
+  private ice = 0;
+  private dimSmooth = 0;
+  private eyeStrength = 0;
+  private readonly tmpShadow = new THREE.Color();
+  private readonly tmpLight = new THREE.Color();
+  private smoothSat = 1;
+  private smoothContrast = 1;
+  private readonly tShadow = new THREE.Color();
+  private readonly tLight = new THREE.Color();
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -208,7 +319,29 @@ export class PostProcessor {
     }
   }
 
+  /** A single-frame hit: chromatic split, radial smear, desaturation, vignette pulse (toned down by motionScale). */
+  public triggerImpact(strength = 0.8, colorHex = 0xff6a4a): void {
+    this.impact = Math.max(this.impact, strength * this.motionScale);
+    if (this.finishPass) (this.finishPass.uniforms.uImpactColor.value as THREE.Color).setHex(colorHex);
+  }
+
+  public triggerIce(amount = 0.8): void {
+    this.ice = Math.max(this.ice, amount * (0.5 + 0.5 * this.motionScale));
+  }
+
+  /** Screen-space eye position (uv) for the halo; strength 0 hides it. */
+  public setEye(u: number, v: number, strength: number): void {
+    if (!this.finishPass) return;
+    (this.finishPass.uniforms.uEye.value as THREE.Vector3).set(u, v, strength);
+  }
+
+  public setDim(v: number): void {
+    this.dimSmooth = v;
+  }
+
   public setQuality(tier: 'high' | 'medium' | 'low'): void {
+    this.dofOn = tier === 'high';
+    this.haloOn = tier !== 'low';
     this.dprCap = tier === 'high' ? 1.5 : tier === 'medium' ? 1.25 : 1;
     this.bloomOn = tier !== 'low';
     if (this.bloomPass) this.bloomPass.enabled = this.bloomOn;
@@ -280,7 +413,45 @@ export class PostProcessor {
     // Reserve speed streaks for Midnight Frenzy so Stops 1-3 stay clean picture-book
     const targetSpeedStreak = isMidnight ? 0.62 + (1 - snapshot.cat.leash) * 0.32 : 0;
 
+    // Per-phase colour grade: [shadow tone], [light tone], saturation, contrast
+    let gS: [number, number, number] = [0.96, 1.0, 1.1];
+    let gL: [number, number, number] = [1.06, 1.02, 0.94]; // stop 1: dusk gold highlights over blue shadows
+    let gSat = 1.08;
+    let gCon = 1.04;
+    if (snapshot.phase === 'hub') {
+      gS = [1.02, 0.97, 0.92]; gL = [1.1, 1.01, 0.88]; gSat = 1.1; gCon = 1.03;
+    } else if (snapshot.phase === 'victory') {
+      gS = [1.0, 0.96, 1.0]; gL = [1.12, 1.03, 0.9]; gSat = 1.12; gCon = 1.0;   // peach dawn
+    } else if (snapshot.phase === 'farm' || snapshot.phase === 'yule_lad') {
+      gS = [0.98, 0.98, 1.04]; gL = [1.09, 1.02, 0.9]; gSat = 1.1; gCon = 1.03;
+    } else if (isMidnight) {
+      gS = [0.9, 0.99, 1.14]; gL = [0.97, 1.04, 1.1]; gSat = 0.86; gCon = 1.16;  // cold white-blue, contrasty
+    } else if (snapshot.stopIndex === 2) {
+      gS = [0.92, 0.98, 1.14]; gL = [0.98, 1.02, 1.04]; gSat = 1.0; gCon = 1.05; // deep blue
+    } else if (snapshot.stopIndex >= 3) {
+      gS = [0.97, 0.97, 1.13]; gL = [0.98, 1.06, 1.05]; gSat = 1.05; gCon = 1.07; // green-violet aurora
+    }
+    this.tShadow.setRGB(gS[0], gS[1], gS[2]);
+    this.tLight.setRGB(gL[0], gL[1], gL[2]);
+
     const k = 1 - Math.exp(-dt * 4.5);
+    const kg = 1 - Math.exp(-dt * 1.6);
+    const sh = this.finishPass.uniforms.uShadowTone.value as THREE.Color;
+    const li = this.finishPass.uniforms.uLightTone.value as THREE.Color;
+    sh.lerp(this.tShadow, kg);
+    li.lerp(this.tLight, kg);
+    this.smoothSat += (gSat - this.smoothSat) * kg;
+    this.smoothContrast += (gCon - this.smoothContrast) * kg;
+    this.finishPass.uniforms.uSat.value = this.smoothSat;
+    this.finishPass.uniforms.uContrast.value = this.smoothContrast;
+    this.impact = Math.max(0, this.impact - dt * 3.4);
+    this.ice = Math.max(0, this.ice - dt * 0.35);
+    this.finishPass.uniforms.uImpact.value = this.impact;
+    this.finishPass.uniforms.uIce.value = this.ice;
+    this.finishPass.uniforms.uDim.value = this.dimSmooth;
+    this.finishPass.uniforms.uDof.value =
+      this.dofOn && snapshot.phase !== 'hub' && snapshot.phase !== 'yule_lad' ? 1 : 0;
+    this.finishPass.uniforms.uHalo.value = this.haloOn ? 1 : 0;
     this.smoothWarmth += (targetWarmth - this.smoothWarmth) * k;
     this.smoothStageArc += (targetStageArc - this.smoothStageArc) * k;
     this.smoothMidnight += (targetMidnight - this.smoothMidnight) * k;

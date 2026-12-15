@@ -336,6 +336,12 @@ export class CatRig {
     return [eyeX, eyeY];
   }
 
+  /** World position of the amber eye (for halo, ground glow and lens effects). */
+  public getEyeWorld(out: THREE.Vector3, midnight: boolean): THREE.Vector3 {
+    this.root.updateWorldMatrix(true, true);
+    return (midnight ? this.chargeLight : this.eyeLight).getWorldPosition(out);
+  }
+
   public update(
     snapshot: SimulationSnapshot,
     dt: number,

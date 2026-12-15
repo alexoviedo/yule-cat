@@ -335,6 +335,7 @@ function bootstrap(): void {
           vibrate([40, 30, 90]);
           hitStopTimer = 0.045;
           scene.triggerVisualFlash(0.55, 0xff6a4a);
+          scene.triggerImpact(1.0, 0xff6a4a, 0.85);
         } else if (ev.type === 'door_slam') {
           hitStopTimer = 0.04;
           scene.triggerVisualFlash(0.35, 0x9de0f0);
@@ -353,7 +354,10 @@ function bootstrap(): void {
           snapshot.player.y,
           snapshot.phase === 'midnight'
         );
+      } else if (ev.type === 'dodge_clean') {
+        scene.kickAurora(0.75);
       } else if (ev.type === 'cat_strike') {
+        scene.triggerImpact(0.45, 0xffa040, 0);
         scene.addCameraShake(0.28);
         scene.spawnSnowBurst(snapshot.player.x - 2.6, 0.4, 0.0, 20, 5.5, 4.0);
       } else if (ev.type === 'paw_step') {

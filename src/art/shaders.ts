@@ -385,7 +385,8 @@ export function createRimLitSpriteMaterial(tex: THREE.Texture): THREE.ShaderMate
       uRimIntensity: { value: 0.24 },
       uRimSide: { value: 1.0 },
       uAuroraColor: { value: new THREE.Color(0x90d6e8) },
-      uAuroraFill: { value: 0.16 }
+      uAuroraFill: { value: 0.16 },
+      uTint: { value: new THREE.Color(1, 1, 1) }
     },
     vertexShader: `
       varying vec2 vUv;
@@ -402,11 +403,13 @@ export function createRimLitSpriteMaterial(tex: THREE.Texture): THREE.ShaderMate
       uniform float uRimSide;
       uniform vec3 uAuroraColor;
       uniform float uAuroraFill;
+      uniform vec3 uTint;
       varying vec2 vUv;
 
       void main() {
         vec4 col = texture2D(uMap, vUv);
         if (col.a < 0.02) discard;
+        col.rgb *= uTint;
 
         // 2-tap silhouette edge detector along warm light direction
         vec2 offset = vec2(uRimSide * 0.018, 0.012);
