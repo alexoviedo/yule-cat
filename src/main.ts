@@ -4,6 +4,7 @@ import { AutopilotBot } from './game/autopilot';
 import { InputManager } from './input';
 import { SceneManager } from './render/SceneManager';
 import { SoundEngine } from './audio/soundEngine';
+import { enterFullscreen, fullscreenSupported, installPhoneHints, installTouchGuards, vibrate } from './mobile';
 import { UIManager } from './ui/UIManager';
 import { renderCaughtEyeToCanvas } from './art/catTextures';
 import {
@@ -31,6 +32,8 @@ function bootstrap(): void {
   const input = new InputManager();
   input.attachCanvasTouch(canvasMount);
 
+  installTouchGuards();
+  installPhoneHints();
   const sound = new SoundEngine();
   sound.setMuted(save.muted);
 
@@ -88,7 +91,10 @@ function bootstrap(): void {
   };
 
   const ui = new UIManager(uiRoot, {
-    onStartRun: () => startRun(1),
+    onStartRun: () => {
+      if (window.matchMedia('(pointer: coarse)').matches && fullscreenSupported()) void enterFullscreen();
+      startRun(1);
+    },
     onReturnHub: returnToHub,
     onToggleGarment: (id: GarmentId) => {
       sound.unlock();
@@ -166,10 +172,12 @@ function bootstrap(): void {
     ui.pushEvents(events, dt);
 
     for (const ev of events) {
+      if (ev.type === 'hit_obstacle') vibrate(30);
       if (ev.type === 'hit_cat' || ev.type === 'hit_obstacle' || ev.type === 'door_slam') {
         scene.addCameraShake(ev.type === 'hit_cat' ? 0.65 : 0.35);
         scene.spawnSnowBurst(snapshot.player.x - 0.6, 0.35, 0.2, 18, 5.0, 4.2);
         if (ev.type === 'hit_cat') {
+          vibrate([40, 30, 90]);
           hitStopTimer = 0.045;
           scene.triggerVisualFlash(0.55, 0xff6a4a);
         } else if (ev.type === 'door_slam') {

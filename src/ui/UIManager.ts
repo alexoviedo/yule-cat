@@ -14,6 +14,7 @@ import {
   SIM_CONFIG
 } from '../game/config';
 import { getUpgradeCost } from '../storage';
+import { bindHoldDelegate, fullscreenSupported, toggleFullscreen } from '../mobile';
 
 export interface UICallbacks {
   onStartRun: () => void;
@@ -59,6 +60,12 @@ export class UIManager {
   constructor(root: HTMLElement, callbacks: UICallbacks) {
     this.root = root;
     this.callbacks = callbacks;
+    // Hold buttons are delegated, so a UI rebuild under a held finger cannot strand a held input.
+    bindHoldDelegate(root, {
+      jump: callbacks.onTouchJump,
+      slide: callbacks.onTouchSlide,
+      knit: callbacks.onTouchQuickKnit
+    });
   }
 
   public pushEvents(events: SimEvent[], dt: number): void {
@@ -261,6 +268,7 @@ export class UIManager {
             <span>·</span>
             <span>Nights<strong>${save.nightsSurvived}</strong></span>
             <button id="btn-mute" class="btn btn-ghost interactive">${save.muted ? 'Muted' : 'Audio'}</button>
+            ${fullscreenSupported() ? '<button id="btn-fs" class="btn btn-ghost interactive">Fullscreen</button>' : ''}
             <button id="btn-autopilot" class="btn btn-ghost interactive">${autopilot ? 'Auto: ON' : 'Auto: OFF'}</button>
           </div>
         </header>
@@ -360,6 +368,7 @@ export class UIManager {
       this.blurActive();
       this.callbacks.onStartRun();
     });
+    this.root.querySelector('#btn-fs')?.addEventListener('click', () => toggleFullscreen());
     this.root.querySelector('#btn-mute')?.addEventListener('click', () => {
       this.callbacks.onToggleMute();
       this.blurActive();
@@ -470,8 +479,8 @@ export class UIManager {
         ? `
         <div class="hud-bottom">
           <div class="touch-pad">
-            <button id="t-jump" class="touch-btn primary interactive">JUMP</button>
-            <button id="t-slide" class="touch-btn interactive">SLIDE</button>
+            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive">JUMP</button>
+            <button id="t-slide" data-hold="slide" class="touch-btn interactive">SLIDE</button>
           </div>
           <div class="road-footer-stack">
             ${
@@ -490,7 +499,7 @@ export class UIManager {
           </div>
           <div class="touch-pad">
             <button id="t-decoy" class="touch-btn primary interactive">${decoyName.toUpperCase()} (${s.decoys})</button>
-            <button id="t-qknit" class="touch-btn interactive">KNIT</button>
+            <button id="t-qknit" data-hold="knit" class="touch-btn interactive">KNIT</button>
           </div>
         </div>
       `
@@ -529,6 +538,7 @@ export class UIManager {
           <div class="hud-utility">
             <button id="btn-hud-auto" class="btn btn-ghost interactive">Auto: ${autopilot ? 'ON' : 'OFF'}</button>
             <button id="btn-hud-mute" class="btn btn-ghost interactive">${save.muted ? 'Muted' : 'Audio'}</button>
+            ${fullscreenSupported() ? '<button id="btn-hud-fs" class="btn btn-ghost interactive">&#x26F6;</button>' : ''}
             <button id="btn-hud-hub" class="btn btn-ghost interactive">Hearth</button>
           </div>
         </div>
@@ -553,15 +563,13 @@ export class UIManager {
       this.callbacks.onToggleMute();
       this.blurActive();
     });
+    this.root.querySelector('#btn-hud-fs')?.addEventListener('click', () => toggleFullscreen());
     this.root.querySelector('#btn-hud-hub')?.addEventListener('click', () => {
       this.blurActive();
       this.callbacks.onReturnHub();
     });
 
     // Touch / pointer controls for Road & Midnight (hidden on desktop via CSS)
-    this.bindHoldButton('#t-jump', this.callbacks.onTouchJump);
-    this.bindHoldButton('#t-slide', this.callbacks.onTouchSlide);
-    this.bindHoldButton('#t-qknit', this.callbacks.onTouchQuickKnit);
     this.root.querySelector('#t-decoy')?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.callbacks.onTouchDecoy();
@@ -799,18 +807,5 @@ export class UIManager {
         stitchFill.style.width = `${pct}%`;
       }
     }
-  }
-
-  private bindHoldButton(selector: string, handler: (held: boolean) => void): void {
-    const el = this.root.querySelector<HTMLElement>(selector);
-    if (!el) return;
-    el.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      handler(true);
-    });
-    const release = () => handler(false);
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('pointerleave', release);
   }
 }
