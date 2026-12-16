@@ -60,7 +60,7 @@ interface ActiveVignette {
   group: THREE.Group;
   flickerMeshes: Array<{ mesh: THREE.Mesh; baseOpacity: number; phase: number }>;
   smokePuffs: SmokePuff[];
-  swayMaterials: Array<{ mat: THREE.ShaderMaterial; worldX: number }>;
+  swayMaterials: Array<{ mat: THREE.ShaderMaterial; worldX: number; fg: boolean; tallFg: boolean; halfW: number }>;
   warmLightXs: number[];
   lightSources: ValleyLightSource[];
 }
@@ -386,8 +386,16 @@ export class ValleyDresser {
           (sm.mat.uniforms.uAuroraColor.value as THREE.Color).copy(auroraColor);
         }
         sm.mat.uniforms.uAuroraWeight.value = auroraWeight;
+        // A tree between the lamp and the camera has its dark side to us: no amber on foreground props.
         const prox = this.getWarmLightProximity(sm.worldX);
-        sm.mat.uniforms.uWarmGlow.value = prox.intensity;
+        sm.mat.uniforms.uWarmGlow.value = sm.fg ? 0 : prox.intensity;
+        if (sm.tallFg) {
+          // Keep the chase readable: tall foreground trees turn into a ghost while they cross Sigga and the Cat.
+          const d = sm.worldX - camX;
+          const gap = Math.max(-4 - d, d - 11); // distance outside the play band [-4, +11]
+          const t = Math.min(1, Math.max(0, (gap - sm.halfW * 0.6) / 3));
+          sm.mat.uniforms.uFade.value = 0.22 + 0.78 * t * t * (3 - 2 * t);
+        }
       }
       for (const fl of v.flickerMeshes) {
         const mat = fl.mesh.material as THREE.MeshBasicMaterial;
@@ -422,12 +430,18 @@ export class ValleyDresser {
     const warmLightXs: number[] = [];
     const lightSources: ValleyLightSource[] = [];
 
-    for (const spec of bp.props) {
+    for (const rawSpec of bp.props) {
+      // The painted cairn reads as an hourglass-shaped lump; it is removed until a better one is painted.
+      if (rawSpec.asset === 'cairn') continue;
+      const fgSide = rawSpec.z > 0.5;
+      const isTree = rawSpec.asset === 'pineA' || rawSpec.asset === 'pineB' || rawSpec.asset === 'birch';
+      // Foreground trees are lit by the same cool moon/aurora as everything else (they were near-black cut-outs).
+      const spec: PropSpec = fgSide && isTree ? { ...rawSpec, tint: 0xd2e2ee } : rawSpec;
       const tex = this.assets.valley[spec.asset];
       const sinkY = spec.sinkY ?? 0.12;
 
       // Ground contact occlusion shadow seated directly on the snow plane (y = 0.025)!
-      if (spec.shadowScale || spec.w >= 2.2) {
+      if ((spec.shadowScale || spec.w >= 2.2) && !(fgSide && isTree)) {
         const sc = spec.shadowScale ?? 0.9;
         const sh = new THREE.Mesh(
           new THREE.PlaneGeometry(spec.w * sc, Math.min(2.6, spec.w * 0.34)),
@@ -455,7 +469,7 @@ export class ValleyDresser {
           swayAmp,
           (centerX + spec.dx) * 0.37 + spec.z * 0.5
         );
-        swayMaterials.push({ mat: swayMat, worldX: centerX + spec.dx });
+        swayMaterials.push({ mat: swayMat, worldX: centerX + spec.dx, fg: fgSide, tallFg: fgSide && isTree, halfW: spec.w * 0.5 });
         mesh = new THREE.Mesh(new THREE.PlaneGeometry(spec.w, spec.h, 2, 6), swayMat);
       } else {
         mesh = new THREE.Mesh(

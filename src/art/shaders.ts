@@ -323,6 +323,7 @@ export function createWindSwayMaterial(
       uAuroraColor: { value: new THREE.Color(0x88c8d8) },
       uAuroraWeight: { value: 0.16 },
       uWarmGlow: { value: 0.0 },
+      uFade: { value: 1.0 },
       uTime: { value: 0.0 },
       uWind: { value: 0.35 },
       uSwayAmp: { value: swayAmp },
@@ -354,6 +355,7 @@ export function createWindSwayMaterial(
       uniform vec3 uAuroraColor;
       uniform float uAuroraWeight;
       uniform float uWarmGlow;
+      uniform float uFade;
       varying vec2 vUv;
 
       void main() {
@@ -366,7 +368,7 @@ export function createWindSwayMaterial(
         // Lower trunks/boughs catch warm golden glow from nearby cottages & lanterns
         float warmCatch = smoothstep(0.85, 0.12, vUv.y) * uWarmGlow;
         rgb += vec3(1.0, 0.72, 0.34) * warmCatch * 0.38;
-        gl_FragColor = vec4(rgb, col.a);
+        gl_FragColor = vec4(rgb, col.a * uFade);
       }
     `
   });
