@@ -436,7 +436,12 @@ export class ValleyDresser {
       const fgSide = rawSpec.z > 0.5;
       const isTree = rawSpec.asset === 'pineA' || rawSpec.asset === 'pineB' || rawSpec.asset === 'birch';
       // Foreground trees are lit by the same cool moon/aurora as everything else (they were near-black cut-outs).
-      const spec: PropSpec = fgSide && isTree ? { ...rawSpec, tint: 0xd2e2ee } : rawSpec;
+      let spec: PropSpec = fgSide && isTree ? { ...rawSpec, tint: 0xd2e2ee } : rawSpec;
+      // Scale check: a farmhouse is ~3.5 m tall, so background pines (10+ m) must tower over it, not match it.
+      if (isTree && rawSpec.z < -6) {
+        const k = rawSpec.asset === 'birch' ? 1.25 : 1.45;
+        spec = { ...spec, w: spec.w * k, h: spec.h * k };
+      }
       const tex = this.assets.valley[spec.asset];
       const sinkY = spec.sinkY ?? 0.12;
 
