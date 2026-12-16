@@ -70,7 +70,7 @@ function bootstrap(): void {
     loadingBtn.classList.remove('hidden');
     loadingBtn.focus({ preventScroll: true });
   };
-  manager.onLoad = () => void Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2500))]).then(showBegin);
+  manager.onLoad = () => void Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2500))]).then(() => { scene.prewarm(); showBegin(); });
   setTimeout(showBegin, 20000); // never trap the player behind a stuck asset
 
   const scene = new SceneManager(canvasMount, manager);
@@ -357,6 +357,8 @@ function bootstrap(): void {
   let perfFrames = 0;
   let perfLast = performance.now();
   let perfWorst = 0;
+  let perfCpu = 0;
+  let perfCpuMax = 0;
   if (new URLSearchParams(window.location.search).has('perf')) {
     perfEl = document.createElement('div');
     perfEl.style.cssText =
@@ -365,12 +367,15 @@ function bootstrap(): void {
   }
 
   const frameLoop = (now: number) => {
+    const frameT0 = performance.now();
     if (perfEl) {
       perfFrames++;
       perfWorst = Math.max(perfWorst, now - lastTime);
       if (now - perfLast >= 1000) {
         const gl = scene.getStats();
-        perfEl.textContent = `${Math.round((perfFrames * 1000) / (now - perfLast))} fps  worst ${Math.round(perfWorst)} ms\n${gl}`;
+        perfEl.textContent = `${Math.round((perfFrames * 1000) / (now - perfLast))} fps  worst ${Math.round(perfWorst)} ms\ncpu avg ${(perfCpu / Math.max(1, perfFrames)).toFixed(1)} max ${perfCpuMax.toFixed(1)} ms (js only)\n${gl}`;
+        perfCpu = 0;
+        perfCpuMax = 0;
         perfFrames = 0;
         perfLast = now;
         perfWorst = 0;
@@ -500,6 +505,11 @@ function bootstrap(): void {
     // Render 2.5D Three.js scene and sync picture-book UI
     const renderDt = paused ? 0 : dt * (snapshot.slowMoActive ? 0.5 : 1);
     scene.render(snapshot, renderDt, elapsed);
+    if (perfEl) {
+      const c = performance.now() - frameT0;
+      perfCpu += c;
+      perfCpuMax = Math.max(perfCpuMax, c);
+    }
     governQuality(now, dt, snapshot.phase);
     ui.render(snapshot, save, autopilotEnabled, settings.difficulty, caughtMenuReady);
 

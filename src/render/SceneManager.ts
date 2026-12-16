@@ -183,6 +183,15 @@ export class SceneManager {
   private readonly moonLight: THREE.DirectionalLight;
   private readonly moonGroup = new THREE.Group();
   private readonly propLightPool: THREE.PointLight[] = [];
+  /**
+   * The number of lights is part of every lit material's shader key, so toggling a light on a phase
+   * change recompiles every lit program (that was the ~1 s hitch on entering a farm). Instead the
+   * hearth, farm, church and Cat lights are folded into these fixed slots every frame, so the
+   * light count never changes during play.
+   */
+  private readonly muxSlots: THREE.PointLight[] = [];
+  private muxSources: THREE.PointLight[] = [];
+  private readonly muxCand: { l: THREE.PointLight; w: number }[] = [];
   private readonly auroraColorLive = new THREE.Color(0x52d0c0);
   private readonly farmEaveBulbs: Array<{ mesh: THREE.Mesh; phase: number }> = [];
 
@@ -335,6 +344,12 @@ export class SceneManager {
       pl.position.set(0, -50, 0);
       this.scene.add(pl);
       this.propLightPool.push(pl);
+    }
+    for (let i = 0; i < 2; i++) {
+      const ml = new THREE.PointLight(0xffb833, 0, 16, 1.4);
+      ml.position.set(0, -50, 0);
+      this.scene.add(ml);
+      this.muxSlots.push(ml);
     }
 
     this.assets = loadPaintedAssets(this.renderer.capabilities.getMaxAnisotropy(), loadingManager);
@@ -1132,7 +1147,7 @@ export class SceneManager {
     this.atmo.setQuality(tier);
     this.catRig.qualityTier = tier;
     // Every lit material loops over every visible light per pixel: fewer lights = much cheaper fill.
-    const lights = tier === 'high' ? 6 : tier === 'medium' ? 4 : 2;
+    const lights = tier === 'high' ? 5 : tier === 'medium' ? 3 : 1;
     this.propLightPool.forEach((pl, i) => { pl.visible = i < lights; });
     this.handleResize();
   }
@@ -1533,6 +1548,9 @@ export class SceneManager {
       onScreen && !inHub ? this.atmo.eyeStrength * (0.5 + snapshot.cat.eyeFlare * 0.9) : 0
     );
 
+    this.muxLights();
+    this.renderer.info.autoReset = false;
+    this.renderer.info.reset();
     this.postProcessor.render(snapshot, dt, time);
   }
 
@@ -2527,10 +2545,69 @@ export class SceneManager {
   private qualityTier: 'high' | 'medium' | 'low' = 'high';
 
   /** Diagnostics for the ?perf overlay. */
+  /** Fold the phase lights (hearth, farm window, church, Cat eye/charge) into the fixed slots. */
+  private muxLights(): void {
+    if (this.muxSources.length === 0) {
+      this.muxSources = [this.hubFireLight, this.farmWindowLight, this.churchLight, ...this.catRig.getLights()];
+      for (const l of this.muxSources) l.layers.set(5); // the camera never sees layer 5, so these stop counting as lights
+    }
+    this.muxCand.length = 0;
+    for (const l of this.muxSources) {
+      let on = l.intensity > 0.05;
+      for (let o: THREE.Object3D | null = l; on && o; o = o.parent) if (!o.visible) on = false;
+      if (on) this.muxCand.push({ l, w: l.intensity * (l.distance || 10) });
+    }
+    this.muxCand.sort((a, b) => b.w - a.w);
+    for (let i = 0; i < this.muxSlots.length; i++) {
+      const slot = this.muxSlots[i];
+      const c = this.muxCand[i];
+      if (!c) {
+        slot.intensity = 0;
+        continue;
+      }
+      slot.color.copy(c.l.color);
+      c.l.getWorldPosition(slot.position);
+      slot.intensity = c.l.intensity;
+      slot.distance = c.l.distance;
+      slot.decay = c.l.decay;
+    }
+  }
+
+  /** Upload every texture and compile every material before the first frame so nothing hitches mid-run. */
+  public prewarm(): void {
+    try {
+      const seen = new Set<THREE.Texture>();
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (!m) return;
+        for (const mat of Array.isArray(m) ? m : [m]) {
+          const any = mat as unknown as Record<string, unknown>;
+          for (const k in any) {
+            const v = any[k] as { isTexture?: boolean } | null;
+            if (v && v.isTexture) seen.add(v as THREE.Texture);
+          }
+          const u = any.uniforms as Record<string, { value?: { isTexture?: boolean } }> | undefined;
+          if (u) for (const k in u) {
+            const v = u[k]?.value;
+            if (v && v.isTexture) seen.add(v as THREE.Texture);
+          }
+        }
+      });
+      seen.forEach((t) => { try { this.renderer.initTexture(t); } catch { /* not ready */ } });
+      this.renderer.compile(this.scene, this.camera);
+    } catch { /* best effort */ }
+  }
+
+  private visibleMeshes(): number {
+    let n = 0;
+    this.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) n++; });
+    return n;
+  }
+
   public getStats(): string {
     const i = this.renderer.info;
     const c = this.renderer.domElement;
-    return `${this.qualityTier} ${c.width}x${c.height} dpr${this.renderer.getPixelRatio().toFixed(2)} calls ${i.render.calls} tris ${i.render.triangles} tex ${i.memory.textures} geo ${i.memory.geometries}`;
+    return `${this.qualityTier} ${c.width}x${c.height} dpr${this.renderer.getPixelRatio().toFixed(2)} calls ${i.render.calls} tris ${i.render.triangles} vis ${this.visibleMeshes()} tex ${i.memory.textures} geo ${i.memory.geometries}`;
   }
 
   /**

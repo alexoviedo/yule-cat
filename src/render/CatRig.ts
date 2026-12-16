@@ -379,6 +379,11 @@ export class CatRig {
     return [eyeX, eyeY];
   }
 
+  /** The Cat's real lights, so the scene can fold them into its fixed-size light rig. */
+  public getLights(): THREE.PointLight[] {
+    return [this.eyeLight, this.chargeLight];
+  }
+
   /** World position of the amber eye (for halo, ground glow and lens effects). */
   public getEyeWorld(out: THREE.Vector3, midnight: boolean): THREE.Vector3 {
     this.root.updateWorldMatrix(true, true);
