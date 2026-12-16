@@ -308,7 +308,7 @@ export class Atmosphere {
     }
     this.eyePool = new THREE.Mesh(flatGeo, addMat(0xffa21f, this.soft));
     this.eyePool.renderOrder = zToRenderOrder(0.2, -6);
-    this.doorPool = new THREE.Mesh(flatGeo, addMat(0xffc46a, this.soft));
+    this.doorPool = new THREE.Mesh(flatGeo, addMat(0xe8b070, this.soft));
     this.doorPool.renderOrder = zToRenderOrder(0.6, -6);
     this.doorShaft = new THREE.Mesh(shaftGeo, addMat(0xffd08a, this.shaftTex));
     this.doorShaft.renderOrder = zToRenderOrder(1.0, 2);
@@ -597,7 +597,7 @@ export class Atmosphere {
       const flick = 0.9 + Math.sin(time * 5.3) * 0.07 + Math.sin(time * 12) * 0.03;
       this.doorPool.position.set(door.x - 0.4, 0.07, door.z + 1.4);
       this.doorPool.scale.set(5.4, 1, 3.4);
-      (this.doorPool.material as THREE.MeshBasicMaterial).opacity = 0.5 * flick;
+      (this.doorPool.material as THREE.MeshBasicMaterial).opacity = 0.26 * flick;
       this.doorShaft.position.set(door.x - 0.2, 2.6, door.z + 0.6);
       this.doorShaft.scale.set(3.2, 2.9, 1);
       this.doorShaft.rotation.z = 0.18;

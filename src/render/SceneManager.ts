@@ -1131,6 +1131,9 @@ export class SceneManager {
     this.postProcessor.setQuality(tier);
     this.atmo.setQuality(tier);
     this.catRig.qualityTier = tier;
+    // Every lit material loops over every visible light per pixel: fewer lights = much cheaper fill.
+    const lights = tier === 'high' ? 6 : tier === 'medium' ? 4 : 2;
+    this.propLightPool.forEach((pl, i) => { pl.visible = i < lights; });
     this.handleResize();
   }
 
@@ -2536,7 +2539,7 @@ export class SceneManager {
    * shader would run on ~8 million pixels every frame.
    */
   private computePixelRatio(w: number, h: number): number {
-    const budget = this.qualityTier === 'high' ? 2.1e6 : this.qualityTier === 'medium' ? 1.8e6 : 0.85e6;
+    const budget = this.qualityTier === 'high' ? 2.1e6 : this.qualityTier === 'medium' ? 1.8e6 : 0.62e6;
     const cap = this.qualityTier === 'high' ? 2 : this.qualityTier === 'medium' ? 1.5 : 1;
     const byBudget = Math.sqrt(budget / Math.max(1, w * h));
     return Math.max(0.5, Math.min(window.devicePixelRatio || 1, cap, byBudget));
