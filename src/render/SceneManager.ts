@@ -164,7 +164,22 @@ interface SnowBurstParticle {
  *   directly to camera.position.x — ZERO wobble, ZERO phase jitter!
  * - Rich authored Icelandic valley landmarks & homesteads via ValleyDresser (zero floating, zero repetition).
  */
+interface Shard {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  spin: number;
+  tumble: number;
+  landed: boolean;
+  bounced: boolean;
+  floor: number;
+}
+
+const SHATTER_KINDS = new Set(['fence', 'snow_drift', 'log_sled', 'snowball', 'frozen_stream', 'eaves', 'pine_branch']);
+
 export class SceneManager {
+  private readonly qaHook = typeof location !== 'undefined' && new URLSearchParams(location.search).has('qa');
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -1128,6 +1143,99 @@ export class SceneManager {
     this.handleResize();
   }
 
+  /** Cuts an obstacle sprite into a grid of pieces that the Cat's passing sends flying. */
+  private shatterObstacle(obj: THREE.Object3D, ud: { shards?: Shard[]; shat?: boolean }, worldX: number): void {
+    const targets: THREE.Mesh[] =
+      obj instanceof THREE.Mesh
+        ? [obj]
+        : (obj.children.filter((c) => c instanceof THREE.Mesh && (c.geometry as THREE.PlaneGeometry).parameters) as THREE.Mesh[]);
+    if (targets.length === 0) return;
+    ud.shat = true;
+    const shards: Shard[] = [];
+    const seed = Math.abs(Math.floor(worldX * 131)) + 7;
+    const rnd = (k: number): number => {
+      const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    let n = 0;
+    for (const t of targets) {
+      const geo = t.geometry as THREE.PlaneGeometry;
+      const mat = t.material as THREE.MeshLambertMaterial;
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox!;
+      const w = bb.max.x - bb.min.x;
+      const h = bb.max.y - bb.min.y;
+      const ox = (bb.max.x + bb.min.x) / 2 + (t === obj ? 0 : t.position.x);
+      const oy = (bb.max.y + bb.min.y) / 2 + (t === obj ? 0 : t.position.y);
+      const cols = w > 3 ? 5 : 4;
+      const rows = 3;
+      const shardMat = mat.clone();
+      shardMat.visible = true;
+      mat.visible = false; // the whole sprite disappears; the pieces below replace it
+      for (let j = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++) {
+          const g = new THREE.PlaneGeometry(w / cols, h / rows);
+          const uv = g.attributes.uv as THREE.BufferAttribute;
+          for (let k = 0; k < uv.count; k++) {
+            uv.setX(k, (i + uv.getX(k)) / cols);
+            uv.setY(k, (j + uv.getY(k)) / rows);
+          }
+          const m = new THREE.Mesh(g, shardMat);
+          m.position.set(ox - w / 2 + ((i + 0.5) * w) / cols, oy - h / 2 + ((j + 0.5) * h) / rows, t === obj ? 0 : t.position.z);
+          m.renderOrder = t.renderOrder;
+          obj.add(m);
+          n++;
+          shards.push({
+            mesh: m,
+            vx: -(3 + rnd(n + 40) * 7), // blown on in the Cat's running direction
+            vy: 3.5 + rnd(n) * 5 + j * 0.8,
+            vz: (rnd(n + 80) - 0.35) * 5,
+            spin: (rnd(n + 120) - 0.5) * 16,
+            tumble: (rnd(n + 160) - 0.5) * 9,
+            landed: false,
+            bounced: false,
+            floor: 0.04 + rnd(n + 200) * 0.14
+          });
+        }
+      }
+    }
+    ud.shards = shards;
+    this.spawnSnowBurstWorld(worldX, 0.5, 0.3, 16, 2.6);
+  }
+
+  private stepShards(obj: THREE.Object3D, shards: Shard[], dt: number): void {
+    const d = Math.min(0.05, dt);
+    for (const sh of shards) {
+      const m = sh.mesh;
+      if (sh.landed) {
+        m.renderOrder = zToRenderOrder(m.position.z, 7);
+        continue;
+      }
+      sh.vy -= 24 * d;
+      m.position.x += sh.vx * d;
+      m.position.y += sh.vy * d;
+      m.position.z += sh.vz * d;
+      m.rotation.z += sh.spin * d;
+      m.rotation.x += sh.tumble * d;
+      const wy = m.position.y + obj.position.y;
+      if (wy <= sh.floor && sh.vy < 0) {
+        if (!sh.bounced) {
+          sh.bounced = true;
+          sh.vy *= -0.32;
+          sh.vx *= 0.5;
+          sh.vz *= 0.5;
+          sh.spin *= 0.4;
+          m.position.y = sh.floor - obj.position.y;
+        } else {
+          sh.landed = true;
+          m.position.y = sh.floor - obj.position.y;
+          m.rotation.x = 0;
+        }
+      }
+      m.renderOrder = zToRenderOrder(m.position.z, 7);
+    }
+  }
+
   public spawnSnowBurstWorld(
     worldX: number,
     y: number,
@@ -1549,6 +1657,7 @@ export class SceneManager {
       }
     }
 
+    if (this.qaHook) (window as unknown as { __scene?: THREE.Scene }).__scene = this.scene;
     this.syncSetPieceVisuals(snapshot, dt, time);
 
     // === Painted atmosphere: shadows, light pools, weather, silhouettes, eye light ===
@@ -2369,9 +2478,15 @@ export class SceneManager {
           const catX = this.catRig.root.position.x;
           const catOn = snapshot.phase === 'road';
           const wx0 = obj.position.x;
+          // Sigga only breaks the planks she lands on after jumping onto the bridge; otherwise the Cat wrecks it.
+          const bud = obj.userData as { landX?: number; wasAir?: boolean };
+          const grounded = snapshot.player.grounded;
+          if (Math.abs(sigX - wx0) < obs.width * 0.5 + 0.5 && bud.wasAir && grounded) bud.landX = sigX;
+          bud.wasAir = !grounded;
           for (const sl of slices) {
             const sx = wx0 + sl.mesh.position.x;
-            const passed = sigX < sx - 0.9 || (catOn && catX < sx - 0.5 && catX > sx - 16);
+            const landed = bud.landX !== undefined && Math.abs(sx - bud.landX) < 2.4;
+            const passed = landed || (catOn && catX < sx - 0.5 && catX > sx - 16);
             if (passed && sl.t === 0) sl.t = 0.0001;
             if (sl.t > 0 && sl.t < 1) sl.t = Math.min(1, sl.t + this.lastDt * 1.7);
             if (sl.t > 0 && !sl.burst) {
@@ -2384,9 +2499,24 @@ export class SceneManager {
           }
         }
 
+        // The Cat tears props apart: the sprite is cut into pieces that fly, tumble in 3D and stay where they land.
+        if (!isMidnight && SHATTER_KINDS.has(obs.kind)) {
+          const sud = obj.userData as { shards?: Shard[]; shat?: boolean };
+          if (!sud.shat && snapshot.phase === 'road' && !snapshot.cat.roofMode) {
+            const cx = this.catRig.root.position.x;
+            const wx = -obs.x;
+            if (cx < wx + 3.4 && cx > wx - 14) this.shatterObstacle(obj, sud, wx);
+          }
+          if (sud.shat) {
+            obj.rotation.set(0, 0, 0);
+            obj.scale.set(1, 1, 1);
+            if (sud.shards) this.stepShards(obj, sud.shards, this.lastDt);
+          }
+        }
+
         // Persistent damage: a prop that Sigga smashes, or that the Cat tramples as it passes, stays
         // damaged for as long as it is on screen (it never snaps back to new).
-        {
+        if (!(obj.userData as { shat?: boolean }).shat) {
           const ud = obj.userData as { dmg?: number; dmgT?: number };
           const worldX = -obs.x;
           const trampleable =
