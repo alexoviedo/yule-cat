@@ -478,11 +478,11 @@ export class SceneManager {
     // Soft billowing snow mist strictly ABOVE y=0 (zero hard intersection lines!)
     this.backMistMat = createScrollingMistMaterial(this.assets.mist, 0.44, -0.04, 0xbcd8e8);
     this.backMistMesh = new THREE.Mesh(new THREE.PlaneGeometry(82, 8.8), this.backMistMat);
-    this.backMistMesh.position.set(0, 4.35, -8.5);
-    this.backMistMesh.renderOrder = zToRenderOrder(-8.5);
+    this.backMistMesh.position.set(0, 4.35, -10.8);
+    this.backMistMesh.renderOrder = zToRenderOrder(-10.8);
     this.scene.add(this.backMistMesh);
 
-    this.midMistMat = createScrollingMistMaterial(this.assets.mist, 0.30, -0.065, 0xcce4f2);
+    this.midMistMat = createScrollingMistMaterial(this.assets.mist, 0.18, -0.065, 0xcce4f2);
     this.midMistMesh = new THREE.Mesh(new THREE.PlaneGeometry(70, 5.4), this.midMistMat);
     this.midMistMesh.position.set(0, 2.65, -2.5);
     this.midMistMesh.renderOrder = zToRenderOrder(-2.5);

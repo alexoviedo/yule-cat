@@ -390,13 +390,6 @@ export class ValleyDresser {
         // A tree between the lamp and the camera has its dark side to us: no amber on foreground props.
         const prox = this.getWarmLightProximity(sm.worldX);
         sm.mat.uniforms.uWarmGlow.value = sm.fg ? 0 : prox.intensity;
-        if (sm.tallFg) {
-          // Keep the chase readable: tall foreground trees turn into a ghost while they cross Sigga and the Cat.
-          const d = sm.worldX - camX;
-          const gap = Math.max(-4 - d, d - 11); // distance outside the play band [-4, +11]
-          const t = Math.min(1, Math.max(0, (gap - sm.halfW * 0.6) / 3));
-          sm.mat.uniforms.uFade.value = 0.22 + 0.78 * t * t * (3 - 2 * t);
-        }
       }
       for (const fl of v.flickerMeshes) {
         const mat = fl.mesh.material as THREE.MeshBasicMaterial;
