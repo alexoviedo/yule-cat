@@ -1248,7 +1248,7 @@ export class UIManager {
               } else if (needsSlide) {
                 const slideNames: Record<string, string> = {
                   eaves: 'Low eaves ahead',
-                  pine_branch: 'Low pine branch ahead',
+                  pine_branch: 'Low beam ahead',
                   frozen_stream: 'Frozen stream — glide across'
                 };
                 textEl.textContent = `${slideNames[upcoming.kind] ?? 'Snowdrift'} — get ready to SLIDE`;

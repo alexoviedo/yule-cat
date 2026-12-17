@@ -2124,7 +2124,10 @@ export class SceneManager {
         if (isMidnight && (midnightZ < -18 || midnightZ > 8.2)) continue;
         seenObs.add(obs.id);
         let obj = this.obstacleMeshes.get(obs.id);
-        const visualKind = isMidnight && obs.kind === 'roof_ledge' ? 'fence' : obs.kind;
+        // The painted pine-branch sprite was a whole tree with its trunk base floating in mid-air, which
+        // does not work from this camera. The low overhead obstacle uses the timber eaves arch instead.
+        const visualKind =
+          isMidnight && obs.kind === 'roof_ledge' ? 'fence' : obs.kind === 'pine_branch' ? 'eaves' : obs.kind;
         const isSegmentedSide =
           !isMidnight && (visualKind === 'eaves' || visualKind === 'barn_door');
 

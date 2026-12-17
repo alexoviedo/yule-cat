@@ -95,3 +95,23 @@ Hand back a 2 s clip. I will key out the green, extract about 12 to 16 frames an
 - Birch midground: the trunk tops fade into haze instead of being cut.
 - Fell midground: the monument cairn is painted out.
 - Background pines and birches scaled up (×1.45 and ×1.25).
+
+## 6. Obstacle and prop sprite check (camera perspective)
+
+The road camera is a flat side view at eye height, so every sprite on the lane must show its **side face standing on the ground**.
+
+| Sprite | Verdict |
+|---|---|
+| `prop_pine_branch` | **Removed from play.** It is a whole tree whose trunk base floated in mid-air above the road (the "partial tree"). The low-overhead obstacle now uses the timber eaves arch. Label reads "Low beam ahead". New art optional: a fallen birch trunk resting on two boulders at head height (prompt I). |
+| `prop_frozen_stream` | **Doesn't fit.** It is a cut-away cross-section (earth layer under the ice) rather than a surface seen from eye level. Prompt J. |
+| `prop_plank_bridge` | Acceptable: reads as a footbridge, but it stands on dry snow with no water. Fine while it sits next to the stream. |
+| `prop_log_sled`, `prop_snowball`, `prop_sheep`, `prop_sled_ride`, `prop_snowdrift`, `prop_fence`, `prop_trail_cairn`, `prop_lantern_post` | Side view, grounded. Keep. |
+| `prop_gate_side_*`, `prop_eaves_side_*` | Side/three-quarter pieces used on the road and at the farm. Keep. |
+| `prop_door`, `prop_door_open`, `prop_eaves`, `prop_roof` | Front-facing. Used only in the head-on midnight charge (and `prop_roof` for the rooftop run). Keep. |
+| `fg_spruce_right`, `fg_spruce_bough` | Cropped at the image edge, so they only work fixed at a screen edge. Not used. |
+
+### I. Fallen trunk overhang (optional replacement for the pine branch)
+> Side elevation at eye height: a fallen birch trunk about 3.5 m long resting across two snow-covered boulders, so its underside is at head height of a small child (about 1.3 m) with clear space beneath it. The trunk is level, with a few snow-laden twigs. Show the full object, standing on a small snow mound at each end, 640×300 px. Hand-painted night colours, cool moonlight from the upper left, flat green #00FF00 background.
+
+### J. Frozen stream crossing
+> Side view at eye height of a narrow frozen stream crossing a snowy path: a low flat strip of dark blue-grey ice with snowy banks on both sides and a few frozen reeds, seen almost edge-on (no cut-away, no cross-section, no earth layer), 560×110 px. Hand-painted night colours, cool moonlight, flat green #00FF00 background.
