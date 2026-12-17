@@ -203,6 +203,7 @@ export interface SimEvent {
     | 'door_slam'
     | 'quick_knit_done'
     | 'cat_telegraph'
+    | 'cat_now'
     | 'cat_strike'
     | 'hit_obstacle'
     | 'hit_cat'

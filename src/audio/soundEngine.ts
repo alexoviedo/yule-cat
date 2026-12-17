@@ -516,6 +516,9 @@ export class SoundEngine {
           this.playCatTelegraph(ev.detail);
           this.duck(0.55, 1.0);
           break;
+        case 'cat_now':
+          this.playNowCue(ev.detail);
+          break;
         case 'cat_strike':
           if (!this.play('swish1', { vol: 0.9, rate: 0.55 })) this.playImpact(0.18);
           break;
@@ -687,6 +690,20 @@ export class SoundEngine {
     gain.connect(this.sfx);
     osc.start(now);
     osc.stop(now + 0.28);
+  }
+
+  /** Short, bright "press now" cue, one per input: rising chime = JUMP, falling = SLIDE, held fifth = BRACE. */
+  private playNowCue(attack?: string): void {
+    if (attack === 'swipe') {
+      this.playScheduledNote(783.99, 0, 0.14, 'sine', 0.16);
+      this.playScheduledNote(1174.66, 0.07, 0.2, 'sine', 0.15);
+    } else if (attack === 'bite') {
+      this.playScheduledNote(587.33, 0, 0.14, 'triangle', 0.17);
+      this.playScheduledNote(392.0, 0.08, 0.22, 'triangle', 0.17);
+    } else if (attack === 'gust') {
+      this.playScheduledNote(440.0, 0, 0.4, 'sine', 0.12);
+      this.playScheduledNote(659.25, 0, 0.4, 'sine', 0.1);
+    }
   }
 
   private playCatTelegraph(attack?: string): void {
