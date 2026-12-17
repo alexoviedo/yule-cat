@@ -84,6 +84,8 @@ export interface PaintedAssets {
   propFrozenStream: THREE.Texture;
   propSnowball: THREE.Texture;
   propSheep: THREE.Texture;
+  /** 15-frame walk cycle cut from one atlas (shared image, per-frame UV window). */
+  propSheepFrames: THREE.Texture[];
   propLogSled: THREE.Texture;
   propPineBranch: THREE.Texture;
   propPlankBridge: THREE.Texture;
@@ -131,6 +133,22 @@ export function loadPaintedAssets(maxAnisotropy: number, manager?: THREE.Loading
     tex.wrapS = repeatX ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     tex.wrapT = repeatY ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     return tex;
+  };
+
+  /** Splits an atlas into per-frame textures that share one uploaded image. */
+  const loadFrameSet = (url: string, cols: number, rows: number, count: number): THREE.Texture[] => {
+    const base = loader.load(resolveAssetUrl(url));
+    base.colorSpace = THREE.SRGBColorSpace;
+    base.anisotropy = Math.min(8, maxAnisotropy);
+    base.wrapS = base.wrapT = THREE.ClampToEdgeWrapping;
+    const out: THREE.Texture[] = [];
+    for (let i = 0; i < count; i++) {
+      const t = i === 0 ? base : base.clone();
+      t.repeat.set(1 / cols, 1 / rows);
+      t.offset.set((i % cols) / cols, 1 - (Math.floor(i / cols) + 1) / rows);
+      out.push(t);
+    }
+    return out;
   };
 
   const loadAtlasTex = (url: string): THREE.Texture => {
@@ -214,6 +232,7 @@ export function loadPaintedAssets(maxAnisotropy: number, manager?: THREE.Loading
     propFrozenStream: loadTex('/assets/props/prop_frozen_stream.png'),
     propSnowball: loadTex('/assets/props/prop_snowball.png'),
     propSheep: loadTex('/assets/props/prop_sheep.png'),
+    propSheepFrames: loadFrameSet('/assets/props/sheep_walk_atlas.png', 5, 3, 15),
     propLogSled: loadTex('/assets/props/prop_log_sled.png'),
     propPineBranch: loadTex('/assets/props/prop_pine_branch.png'),
     propPlankBridge: loadTex('/assets/props/prop_plank_bridge.png'),

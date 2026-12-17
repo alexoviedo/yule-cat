@@ -16,6 +16,7 @@ const SWAY_AMPLITUDE: Partial<Record<ValleyAssetKey, number>> = {
 
 interface PropSpec {
   asset: ValleyAssetKey;
+  tex?: THREE.Texture; // painted override (the newer single-tree set, lantern and cairn)
   dx: number;       // Offset relative to vignette center X
   z: number;        // Ground depth band (negative = background meadow/verge, positive = foreground edge)
   w: number;        // World width
@@ -420,6 +421,57 @@ export class ValleyDresser {
     }
   }
 
+  /**
+   * Turns the authored prop list into the final painted sprites. The old pine and birch sprites were
+   * glued-together clusters at the wrong size; they are replaced by single trees at real-world scale
+   * (a spruce is 6-9 m, a farmhouse 3.5 m). The cairn blob is dropped for the new trail cairn.
+   */
+  private expandProps(props: PropSpec[]): PropSpec[] {
+    const a = this.assets;
+    const out: PropSpec[] = [];
+    const spruces = [
+      { tex: a.spruceSlender, aspect: 346 / 892, h: 11 },
+      { tex: a.spruceSnowy, aspect: 380 / 892, h: 10.2 },
+      { tex: a.spruceWide, aspect: 392 / 566, h: 8.2 }
+    ];
+    const birches = [
+      { tex: a.birchSingle, aspect: 292 / 573, h: 7.6 },
+      { tex: a.birchTwin, aspect: 292 / 523, h: 7.0 }
+    ];
+    const pick = <T,>(arr: T[], seed: number): T => arr[Math.abs(Math.round(seed * 7.3)) % arr.length];
+    for (const sp of props) {
+      const isPine = sp.asset === 'pineA' || sp.asset === 'pineB';
+      const isBirch = sp.asset === 'birch';
+      if (sp.asset === 'cairn') {
+        const h = sp.z > 0 ? 1.5 : 1.35;
+        out.push({ ...sp, tex: a.propTrailCairn, w: h * (292 / 251), h, sinkY: 0.1 });
+      } else if (sp.asset === 'lanternPost') {
+        out.push({ ...sp, tex: a.propLanternPost, w: sp.h * (258 / 632) });
+      } else if (isPine || isBirch) {
+        if (sp.z > 0.5) {
+          // Foreground: one big full tree, lit like the rest of the scene.
+          const t = isBirch ? { tex: a.fgBirch, aspect: 618 / 1092, h: 8.4 } : spruces[1];
+          const h = isBirch ? t.h : 8.6;
+          out.push({ ...sp, tex: t.tex, w: h * t.aspect, h, tint: 0xe3edf6 });
+        } else {
+          const set = isBirch ? birches : spruces;
+          const t = pick(set, sp.dx + sp.z);
+          const h = isBirch ? t.h : t.h * (sp.h > 6.2 ? 1.05 : 1);
+          out.push({ ...sp, tex: t.tex, w: h * t.aspect, h });
+          if (isPine && sp.w > 5.4) {
+            const t2 = pick(spruces, sp.dx * 1.7 + 3);
+            const h2 = t2.h * 0.84;
+            const side = sp.dx > 0 ? -1 : 1;
+            out.push({ ...sp, tex: t2.tex, dx: sp.dx + side * 2.1, z: sp.z - 0.6, w: h2 * t2.aspect, h: h2, flipX: !sp.flipX });
+          }
+        }
+      } else {
+        out.push(sp);
+      }
+    }
+    return out;
+  }
+
   private buildVignette(bp: VignetteBlueprint, centerX: number): ActiveVignette {
     const group = new THREE.Group();
     group.position.set(centerX, 0, 0);
@@ -430,19 +482,10 @@ export class ValleyDresser {
     const warmLightXs: number[] = [];
     const lightSources: ValleyLightSource[] = [];
 
-    for (const rawSpec of bp.props) {
-      // The painted cairn reads as an hourglass-shaped lump; it is removed until a better one is painted.
-      if (rawSpec.asset === 'cairn') continue;
-      const fgSide = rawSpec.z > 0.5;
-      const isTree = rawSpec.asset === 'pineA' || rawSpec.asset === 'pineB' || rawSpec.asset === 'birch';
-      // Foreground trees are lit by the same cool moon/aurora as everything else (they were near-black cut-outs).
-      let spec: PropSpec = fgSide && isTree ? { ...rawSpec, tint: 0xd2e2ee } : rawSpec;
-      // Scale check: a farmhouse is ~3.5 m tall, so background pines (10+ m) must tower over it, not match it.
-      if (isTree && rawSpec.z < -6) {
-        const k = rawSpec.asset === 'birch' ? 1.25 : 1.45;
-        spec = { ...spec, w: spec.w * k, h: spec.h * k };
-      }
-      const tex = this.assets.valley[spec.asset];
+    for (const spec of this.expandProps(bp.props)) {
+      const fgSide = spec.z > 0.5;
+      const isTree = spec.asset === 'pineA' || spec.asset === 'pineB' || spec.asset === 'birch';
+      const tex = spec.tex ?? this.assets.valley[spec.asset];
       const sinkY = spec.sinkY ?? 0.12;
 
       // Ground contact occlusion shadow seated directly on the snow plane (y = 0.025)!
@@ -569,7 +612,7 @@ export class ValleyDresser {
         const isLantern = Boolean(spec.lanternFlicker);
         lightSources.push({
           x: centerX + spec.dx + wp.dx,
-          y: isLantern ? spec.h * 0.72 : 2.1,
+          y: isLantern ? spec.h * 0.66 : 2.1,
           z: spec.z + (isLantern ? 0.5 : 2.2),
           color: isLantern ? 0xffc966 : 0xffb654,
           intensity: isLantern ? 5.2 : 7.5,
@@ -591,7 +634,7 @@ export class ValleyDresser {
           })
         );
         const dir = spec.flipX ? -1 : 1;
-        halo.position.set(spec.dx + dir * 0.35, spec.h * 0.72 - sinkY, spec.z + 0.08);
+        halo.position.set(spec.dx + dir * 0.35, spec.h * 0.66 - sinkY, spec.z + 0.08);
         halo.renderOrder = zToRenderOrder(spec.z, 3);
         group.add(halo);
         flickerMeshes.push({ mesh: halo, baseOpacity: 0.78, phase: centerX * 0.5 + 1.4 });

@@ -2094,7 +2094,7 @@ export class SceneManager {
       case 'snowball':
         return { tex: a.propSnowball, w: 1.3, h: 1.28, y: 0.62 };
       case 'sheep':
-        return { tex: a.propSheep, w: 1.55, h: 1.26, y: 0.62 };
+        return { tex: a.propSheepFrames[0], w: 1.7, h: 1.26, y: 0.62 };
       case 'log_sled':
         return { tex: a.propLogSled, w: 2.7, h: 0.91, y: 0.42 };
       case 'pine_branch':
@@ -2312,7 +2312,12 @@ export class SceneManager {
           // The snowball rolls toward Sigga
           obj.rotation.z = -(obs.x * 1.6) + time * 0.5;
         } else if (obs.kind === 'sheep' && !obs.cleared) {
-          obj.position.y += Math.abs(Math.sin(time * 6 + obs.id)) * 0.06;
+          // Walk cycle: legs step, the body only rocks a hair
+          const frames = this.assets.propSheepFrames;
+          const f = Math.floor(time * 12 + obs.id * 3) % frames.length;
+          const mat = (obj as THREE.Mesh).material as THREE.MeshLambertMaterial;
+          if (mat.map !== frames[f]) mat.map = frames[f];
+          obj.position.y += Math.abs(Math.sin(time * 12 + obs.id)) * 0.02;
         } else if (obs.kind === 'plank_bridge' && snapshot.setPiece?.kind === 'plank_bridge') {
           // Planks sag and drop away once the bridge starts to collapse behind Sigga
           const behind = snapshot.player.x - (obs.x + obs.width * 0.5);
