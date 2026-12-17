@@ -92,6 +92,16 @@ export interface PaintedAssets {
   birchMidground: THREE.Texture;
   fellMountains: THREE.Texture;
   fellMidground: THREE.Texture;
+  spruceSlender: THREE.Texture;
+  spruceWide: THREE.Texture;
+  spruceSnowy: THREE.Texture;
+  birchSingle: THREE.Texture;
+  birchTwin: THREE.Texture;
+  fgSpruceRight: THREE.Texture;
+  fgBirch: THREE.Texture;
+  fgSpruceBough: THREE.Texture;
+  propLanternPost: THREE.Texture;
+  propTrailCairn: THREE.Texture;
 
   // Procedural soft atmospheric & utility FX textures
   eyeFlare: THREE.CanvasTexture;
@@ -212,6 +222,16 @@ export function loadPaintedAssets(maxAnisotropy: number, manager?: THREE.Loading
     birchMidground: loadTex('/assets/birch/birch_midground.png', true, false),
     fellMountains: loadTex('/assets/fell/fell_mountains.png', true, false),
     fellMidground: loadTex('/assets/fell/fell_midground.png', true, false),
+    spruceSlender: loadTex('/assets/trees/spruce_slender.png'),
+    spruceWide: loadTex('/assets/trees/spruce_wide.png'),
+    spruceSnowy: loadTex('/assets/trees/spruce_snowy.png'),
+    birchSingle: loadTex('/assets/trees/birch_single.png'),
+    birchTwin: loadTex('/assets/trees/birch_twin.png'),
+    fgSpruceRight: loadTex('/assets/trees/fg_spruce_right.png'),
+    fgBirch: loadTex('/assets/trees/fg_birch.png'),
+    fgSpruceBough: loadTex('/assets/trees/fg_spruce_bough.png'),
+    propLanternPost: loadTex('/assets/props/prop_lantern_post.png'),
+    propTrailCairn: loadTex('/assets/props/prop_trail_cairn.png'),
 
     eyeFlare: makeEyeFlare(),
     warmGlow: makeWarmGlow(),
