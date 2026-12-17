@@ -1941,85 +1941,73 @@ html.reduce-motion *::after {
 .chal-seq.next { background: #ffd24a; color: #3a2400; box-shadow: 0 0 12px rgba(255, 210, 80, 0.9); }
 .chal-seq.done { opacity: 0.4; text-decoration: line-through; }
 
-/* ===== Action cue dock: one clear, large prompt, parked between the thumb pads (never over Sigga) ===== */
+/* ===== Action cues: the control itself says what to press and when; a slim chip says what is coming ===== */
 .attack-callout,
 .obstacle-cue {
   position: fixed;
+  top: calc(58px + env(safe-area-inset-top, 0px));
   left: 50%;
-  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 6;
-  width: clamp(270px, 50vw, 460px);
+  width: auto;
+  max-width: 62vw;
   margin: 0;
-  box-sizing: border-box;
-  padding: 8px 16px 10px;
-  gap: 5px;
-  border-radius: 18px;
-  background: rgba(6, 12, 20, 0.9);
-  border: 2px solid rgba(255, 216, 102, 0.55);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
+  padding: 5px 16px;
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(6, 12, 20, 0.72);
+  border: 1.5px solid rgba(255, 216, 102, 0.5);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
   animation: none;
   pointer-events: none;
 }
 .attack-callout.atk-bite { border-color: rgba(255, 105, 120, 0.7); }
 .attack-callout.atk-gust { border-color: rgba(114, 230, 255, 0.7); }
 .attack-callout.atk-pounce { border-color: rgba(223, 151, 255, 0.7); }
-.attack-callout .callout-tell {
-  order: 1;
-  font-size: 0.82rem;
-  color: rgba(235, 240, 248, 0.82);
-}
-.attack-callout .callout-action {
-  order: 2;
-  gap: 12px;
-  font-size: clamp(1.2rem, 3vw, 1.7rem);
-  letter-spacing: 0.04em;
+.attack-callout .callout-tell,
+.attack-timing-track,
+.obstacle-cue-track { display: none; }
+.attack-callout .callout-action,
+.obstacle-cue-row {
+  gap: 10px;
+  font-size: clamp(1rem, 2.2vw, 1.25rem);
+  letter-spacing: 0.05em;
   line-height: 1.1;
   white-space: nowrap;
 }
-.attack-callout .callout-symbol {
-  width: 1.7em;
-  height: 1.7em;
-  font-size: 1em;
-  background: rgba(255, 255, 255, 0.1);
-}
-.attack-timing-track { order: 3; width: 100%; height: 9px; margin-top: 2px; }
-.attack-callout .tutorial-hint { order: 4; font-size: 0.92rem; text-align: center; margin: 0; }
+.attack-callout .callout-symbol { width: 1.5em; height: 1.5em; font-size: 0.95em; background: rgba(255, 255, 255, 0.1); }
+.obstacle-cue-sym { font-size: 0.95em; width: 1.5em; height: 1.5em; }
+.attack-callout .tutorial-hint { font-size: 0.85rem; text-align: center; margin: 0; background: none; border: 0; padding: 0; }
 .attack-callout.act-now,
 .obstacle-cue.now {
-  transform: translateX(-50%) scale(1.06);
-  background: rgba(40, 30, 6, 0.95);
+  transform: translateX(-50%) scale(1.05);
+  background: rgba(40, 30, 6, 0.9);
   border-color: #ffe27a;
-  box-shadow: 0 0 26px rgba(255, 218, 74, 0.7);
 }
 .attack-callout.act-now .callout-action { color: #fff3b0; }
-.obstacle-cue { align-items: center; }
-.obstacle-cue-row {
-  font-size: clamp(1.1rem, 2.8vw, 1.55rem);
-  letter-spacing: 0.04em;
-  gap: 12px;
-  white-space: nowrap;
+
+/* The press target: an approach ring closes onto the button; at NOW the button lights up */
+.touch-btn { position: relative; }
+.cue-ring {
+  display: none;
+  position: absolute;
+  inset: -2px;
+  border-radius: 18px;
+  border: 3px solid rgba(255, 226, 122, 0.9);
+  box-shadow: 0 0 10px rgba(255, 218, 74, 0.55);
+  transform: scale(var(--ring, 1.8));
+  opacity: calc(0.35 + 0.65 * (1 - (var(--ring, 2) - 1) / 0.8));
+  pointer-events: none;
 }
-.obstacle-cue-sym { font-size: 1em; width: 1.7em; height: 1.7em; }
-.obstacle-cue-track { width: 100%; height: 9px; }
-.obstacle-cue.now .obstacle-cue-row { color: #fff3b0; }
-
-/* the progress strip makes way for the cue */
-body:has(.attack-callout) .road-footer-stack,
-body:has(.obstacle-cue:not(.hidden)) .road-footer-stack { visibility: hidden; }
-
-/* the button to press: gentle "get ready" glow, then a hard flash on NOW */
+.touch-btn.cue-ready .cue-ring,
+.touch-btn.cue-now .cue-ring { display: block; }
+.touch-btn.cue-now .cue-ring { transform: scale(1); border-color: #fff6c0; opacity: 1; }
 .touch-btn.cue-ready {
   border-color: rgba(255, 226, 122, 0.85) !important;
-  box-shadow: 0 0 12px rgba(255, 218, 74, 0.45);
-  animation: cueReadyGlow 0.8s ease-in-out infinite alternate;
-}
-@keyframes cueReadyGlow {
-  from { box-shadow: 0 0 6px rgba(255, 218, 74, 0.25); }
-  to { box-shadow: 0 0 18px rgba(255, 218, 74, 0.7); }
 }
 .touch-btn.cue-now {
-  background: rgba(255, 218, 74, 0.34) !important;
+  background: rgba(255, 218, 74, 0.38) !important;
+  color: #fff8d0 !important;
   box-shadow: 0 0 30px rgba(255, 226, 100, 0.95) !important;
-  animation: cueButtonPulse 0.22s ease-in-out infinite alternate !important;
+  animation: cueButtonPulse 0.2s ease-in-out infinite alternate !important;
 }

@@ -653,8 +653,8 @@ export class UIManager {
         ? `
         <div class="hud-bottom">
           <div class="touch-pad">
-            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive">JUMP</button>
-            <button id="t-slide" data-hold="slide" class="touch-btn interactive">SLIDE</button>
+            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive"><span class="cue-ring"></span><span class="t-label">JUMP</span></button>
+            <button id="t-slide" data-hold="slide" class="touch-btn interactive"><span class="cue-ring"></span><span class="t-label">SLIDE</span></button>
           </div>
           <div class="road-footer-stack">
             ${
@@ -1148,6 +1148,12 @@ export class UIManager {
       }
 
       const cueClass = inNow ? 'cue-now' : 'cue-ready';
+      const ringBtn = atk.type === 'swipe' ? tJump : atk.type === 'bite' || atk.type === 'gust' ? tSlide : null;
+      if (ringBtn) {
+        const windowT = atk.type === 'gust' ? atk.telegraphDuration : actionWindow;
+        const toWindow = Math.max(0, Math.min(1, (atk.timer - windowT) / Math.max(0.2, atk.telegraphDuration - windowT)));
+        ringBtn.style.setProperty('--ring', (1 + toWindow * 0.8).toFixed(3));
+      }
       if (atk.type === 'swipe') tJump?.classList.add(cueClass);
       else if (atk.type === 'bite') tSlide?.classList.add(cueClass);
       else if (atk.type === 'gust' && !s.garments.includes('scarf')) tSlide?.classList.add(cueClass);
@@ -1267,7 +1273,10 @@ export class UIManager {
             }
             obsCueEl.classList.toggle('now', actNow);
             obsCueEl.classList.remove('hidden');
-            (needsSlide ? tSlide : tJump)?.classList.add(actNow ? 'cue-now' : 'cue-ready');
+            const cueBtn = needsSlide ? tSlide : tJump;
+            cueBtn?.classList.add(actNow ? 'cue-now' : 'cue-ready');
+            const winT = needsSlide ? 0.65 : 0.58;
+            cueBtn?.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, (tti - winT) / (1.35 - winT))) * 0.8).toFixed(3));
           }
         }
       }
