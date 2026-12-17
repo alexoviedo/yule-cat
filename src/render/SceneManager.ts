@@ -2505,7 +2505,10 @@ export class SceneManager {
           if (!sud.shat && snapshot.phase === 'road' && !snapshot.cat.roofMode) {
             const cx = this.catRig.root.position.x;
             const wx = -obs.x;
-            if (cx < wx + 3.4 && cx > wx - 14) this.shatterObstacle(obj, sud, wx);
+            if (cx < wx + 3.4 && cx > wx - 14) {
+              (sud as { kind?: string }).kind = obs.kind;
+              this.shatterObstacle(obj, sud, wx);
+            }
           }
           if (sud.shat) {
             obj.rotation.set(0, 0, 0);
