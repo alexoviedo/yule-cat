@@ -28,7 +28,7 @@ export type ObstacleKind =
   | 'eaves'      // Low hanging barn eaves / icicles: slide under
   | 'roof_ledge' // Elevated turf roof: climb with Mittens for bonus wool / safe upper path
   | 'barn_door'  // Pass-through farm gate/door: slams behind Sigga with Hurðaskellir
-  | 'snow_drift' // Soft drift that slows unless jumped or slid with Socks
+  | 'snow_drift' // Soft drift: leap it
   | 'frozen_stream' // Wide ice: slide across (or jump), else stumble
   | 'snowball'      // Rolling snowball: jump
   | 'sheep'         // Wandering sheep: jump (mild stumble, never a heavy hit)

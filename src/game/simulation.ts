@@ -1199,8 +1199,8 @@ export class LastStitchSimulation {
           this.applyObstaclePenalty();
         }
       } else if (obs.kind === 'frozen_stream') {
-        // Sliding glides across the ice (and so does a jump); running on it stumbles
-        if (p.y < 0.3 && !p.sliding && p.sprintTimer <= 0 && !p.sledding) {
+        // A gap of cracked ice: leap it (running or sliding onto it stumbles)
+        if (p.y < 0.3 && p.sprintTimer <= 0 && !p.sledding) {
           obs.triggered = true;
           p.stumbleTimer = 0.5;
           this.cat.leash = Math.max(0.02, this.cat.leash - diffCfg.obstacleLeashHit * hitScale * 0.65);
@@ -1219,8 +1219,8 @@ export class LastStitchSimulation {
           this.eventsQueue.push({ type: 'hit_obstacle', detail: 'sheep' });
         }
       } else if (obs.kind === 'snow_drift') {
-        // Snow drift slows unless jumped over, slid through with Socks, or Surged through!
-        if (p.y < (clearHeight(obs, this.difficulty) ?? 0.42) && !(p.sliding && hasSocks) && p.sprintTimer <= 0) {
+        // Snow drift: leap it (or Surge through)
+        if (p.y < (clearHeight(obs, this.difficulty) ?? 0.42) && p.sprintTimer <= 0) {
           obs.triggered = true;
           p.stumbleTimer = 0.45;
           this.cat.leash = Math.max(

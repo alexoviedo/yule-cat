@@ -289,7 +289,7 @@ function pickFairAttack(
       // Spacing rule: an attack is only allowed when the player has had gapSame/gapDiff seconds
       // since the last press (and will have the same after it), so presses never pile up.
       const obsBtn =
-        obs.kind === 'eaves' || obs.kind === 'pine_branch' || obs.kind === 'frozen_stream' ? 'S' : 'J';
+        obs.kind === 'eaves' || obs.kind === 'pine_branch' ? 'S' : 'J';
       const atkBtn = atk === 'swipe' ? 'J' : 'S';
       const pad = (atk === 'pounce' ? 0.8 : obsBtn === atkBtn ? gapSame : gapDiff) * effSpeed;
       if (obs.x + obsHalf + pad >= strikeX && obs.x - obsHalf - pad <= endX) {

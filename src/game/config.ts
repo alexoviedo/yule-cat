@@ -332,7 +332,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     label: 'Hard',
     description: 'Fierce winter hunt: tighter warnings, no Surge boost, no stop retries, 1 heart per farm.',
     maxHearts: 3,
-    roadSpeedMult: 1.18,
+    roadSpeedMult: 1.22,
     inputGapSame: 0.7,
     inputGapDiff: 0.5,
     stopTargetLeash: [0.74, 0.62, 0.52, 0.42],

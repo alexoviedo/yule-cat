@@ -49,7 +49,7 @@ const pk = (dx: number, y: number, value = 1, highRoute = false): ChunkPickup =>
 const FENCE = (dx: number) => ob('fence', dx, 1.75, 1.25);
 const DRIFT = (dx: number) => ob('snow_drift', dx, 2.2, 0.75);
 const EAVES = (dx: number) => ob('eaves', dx, 3.1, 1.4, 1.28);
-const STREAM = (dx: number, w = 4.2) => ob('frozen_stream', dx, w, 0.12);
+const STREAM = (dx: number, w = 2.4) => ob('frozen_stream', dx, w, 0.12);
 const SNOWBALL = (dx: number) => ob('snowball', dx, 1.5, 1.05, 0, -3.2);
 const SHEEP = (dx: number) => ob('sheep', dx, 1.7, 0.95, 0, 0.9);
 const LOG = (dx: number) => ob('log_sled', dx, 2.1, 1.1);
@@ -164,7 +164,7 @@ const CHUNK_LIBRARY: ChunkBlueprint[] = [
   },
   {
     name: 'Lantern Glade', length: 32, minStop: 2, theme: 'birch', difficulty: 2, midnightOk: false,
-    obstacles: [STREAM(10, 3.6), BRANCH(22)],
+    obstacles: [STREAM(10, 2.4), BRANCH(22)],
     pickups: [pk(10, 0.55), pk(16, 1.05, 2), pk(22, 0.65)]
   },
   {
@@ -196,7 +196,7 @@ const CHUNK_LIBRARY: ChunkBlueprint[] = [
   },
   {
     name: 'Frozen Lake Crossing', length: 34, minStop: 3, theme: 'fell', difficulty: 2, midnightOk: false,
-    obstacles: [STREAM(12, 6.0), LOG(26)],
+    obstacles: [STREAM(12, 2.6), LOG(26)],
     pickups: [pk(10, 0.55), pk(14, 0.55), pk(18, 0.55), pk(26, 2.4)]
   },
   {
@@ -227,7 +227,7 @@ const CHUNK_LIBRARY: ChunkBlueprint[] = [
   },
   {
     name: 'Rime Steps', length: 34, minStop: 3, theme: 'fell', difficulty: 3, midnightOk: false,
-    obstacles: [STREAM(10, 3.6), DRIFT(21), LOG(30)],
+    obstacles: [STREAM(10, 2.4), DRIFT(21), LOG(30)],
     pickups: [pk(10, 0.55), pk(21, 1.8), pk(30, 2.4)]
   },
   {
@@ -291,10 +291,10 @@ function pressButton(kind: ObstacleKind): 'J' | 'S' | null {
     case 'snow_drift':
     case 'snowball':
     case 'log_sled':
+    case 'frozen_stream':
       return 'J';
     case 'eaves':
     case 'pine_branch':
-    case 'frozen_stream':
       return 'S';
     default:
       return null;

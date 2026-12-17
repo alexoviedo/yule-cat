@@ -35,17 +35,17 @@ export function clearHeight(obs: Pick<RoadObstacle, 'kind' | 'height'>, diff: Di
 }
 
 /** Which button the obstacle asks for. */
-export function pressKindFor(kind: RoadObstacle['kind'], hasSocks: boolean): PressKind | null {
+export function pressKindFor(kind: RoadObstacle['kind'], _hasSocks = false): PressKind | null {
   switch (kind) {
+    // Things low on the ground you leap over; things overhead you duck under.
     case 'fence':
     case 'snowball':
     case 'log_sled':
-      return 'jump';
     case 'snow_drift':
-      return hasSocks ? 'slide' : 'jump';
+    case 'frozen_stream':
+      return 'jump';
     case 'eaves':
     case 'pine_branch':
-    case 'frozen_stream':
       return 'slide';
     default:
       return null;

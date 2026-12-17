@@ -1287,8 +1287,7 @@ export class UIManager {
               } else if (needsSlide) {
                 const slideNames: Record<string, string> = {
                   eaves: 'low eaves',
-                  pine_branch: 'low beam',
-                  frozen_stream: 'frozen stream'
+                  pine_branch: 'low beam'
                 };
                 textEl.textContent = `SLIDE… ${slideNames[upcoming.kind] ?? 'snowdrift'}`;
               } else {
@@ -1296,6 +1295,7 @@ export class UIManager {
                   fence: 'fence',
                   snowball: 'snowball',
                   log_sled: 'log',
+                  frozen_stream: 'ice gap',
                   sheep: 'sheep'
                 };
                 textEl.textContent = `JUMP… ${jumpNames[upcoming.kind] ?? 'snowdrift'}`;
