@@ -95,7 +95,7 @@ export class InputManager {
   }
 
   public setTouchJumpHeld(held: boolean): void {
-    if (held && !this.touchJumpHeld) {
+    if (held) {
       this.queuedJump = true;
       this.queuedKnitTap = true;
     }
@@ -103,7 +103,7 @@ export class InputManager {
   }
 
   public setTouchSlideHeld(held: boolean): void {
-    if (held && !this.touchSlideHeld) {
+    if (held) {
       this.queuedSlide = true;
     }
     this.touchSlideHeld = held;

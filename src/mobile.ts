@@ -129,6 +129,13 @@ export function bindHoldDelegate(
     const key = find(e.target);
     if (!key || !map[key]) return;
     e.preventDefault();
+    // The HUD is rebuilt often; a touch stays bound to the button it began on, so if that button is
+    // replaced the release never reaches us and the hold sticks. Capture on the persistent root instead.
+    try {
+      root.setPointerCapture(e.pointerId);
+    } catch {
+      /* not capturable (synthetic pointer) */
+    }
     active.set(e.pointerId, key);
     map[key](true);
     vibrate(8);
@@ -142,6 +149,17 @@ export function bindHoldDelegate(
   };
   addEventListener('pointerup', release);
   addEventListener('pointercancel', release);
+  root.addEventListener('lostpointercapture', release);
+  // Safety net: when every finger is off the screen nothing can still be held.
+  const releaseAll = (e: TouchEvent) => {
+    if (e.touches.length > 0) return;
+    for (const [id, key] of [...active]) {
+      active.delete(id);
+      map[key](false);
+    }
+  };
+  addEventListener('touchend', releaseAll, { passive: true });
+  addEventListener('touchcancel', releaseAll, { passive: true });
   addEventListener('blur', () => {
     for (const [id, key] of active) {
       active.delete(id);

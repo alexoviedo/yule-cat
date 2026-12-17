@@ -35,6 +35,7 @@ function bootstrap(): void {
   const sim = new LastStitchSimulation();
   const bot = new AutopilotBot();
   const input = new InputManager();
+  if (new URLSearchParams(window.location.search).has("qa")) (window as unknown as { __input: unknown }).__input = input;
   input.attachCanvasTouch(canvasMount);
 
   installTouchGuards();

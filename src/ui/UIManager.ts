@@ -547,8 +547,8 @@ export class UIManager {
       (s.cat.attack.stage === 'telegraph' || s.cat.attack.stage === 'active')
     ) {
       const cues: Record<string, { tell: string; key: string; action: string; sym: string }> = {
-        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'Wait... get ready to JUMP', sym: '↑' },
-        bite: { tell: 'Jaws snap crimson — Bite', key: cap('slide'), action: 'Wait... get ready to SLIDE', sym: '↓' },
+        swipe: { tell: 'Amber eyes flare — Swipe', key: cap('jump'), action: 'JUMP… wait for it', sym: '↑' },
+        bite: { tell: 'Jaws snap crimson — Bite', key: cap('slide'), action: 'SLIDE… wait for it', sym: '↓' },
         pounce: {
           tell: 'Violet shadow crouches — Pounce',
           key: '',
@@ -1057,8 +1057,8 @@ export class UIManager {
 
     const tJump = this.root.querySelector<HTMLElement>('#t-jump');
     const tSlide = this.root.querySelector<HTMLElement>('#t-slide');
-    tJump?.classList.remove('cue-now');
-    tSlide?.classList.remove('cue-now');
+    tJump?.classList.remove('cue-now', 'cue-ready');
+    tSlide?.classList.remove('cue-now', 'cue-ready');
 
     const diffCfg = DIFFICULTY_CONFIGS[s.difficulty];
     if ((s.phase === 'road' || s.phase === 'midnight') && diffCfg.sprintEnabled) {
@@ -1137,9 +1137,9 @@ export class UIManager {
       const txtEl = this.root.querySelector<HTMLElement>('#attack-action-text');
       if (txtEl) {
         if (atk.type === 'swipe') {
-          txtEl.textContent = inNow ? 'JUMP NOW!' : 'Wait... get ready to JUMP';
+          txtEl.textContent = inNow ? 'JUMP!' : 'JUMP… wait for it';
         } else if (atk.type === 'bite') {
-          txtEl.textContent = inNow ? 'SLIDE NOW!' : 'Wait... get ready to SLIDE';
+          txtEl.textContent = inNow ? 'SLIDE!' : 'SLIDE… wait for it';
         } else if (atk.type === 'gust') {
           txtEl.textContent = s.garments.includes('scarf') ? 'SCARF GLIDE!' : 'HOLD SLIDE NOW!';
         } else {
@@ -1147,11 +1147,10 @@ export class UIManager {
         }
       }
 
-      if (inNow) {
-        if (atk.type === 'swipe') tJump?.classList.add('cue-now');
-        else if (atk.type === 'bite') tSlide?.classList.add('cue-now');
-        else if (atk.type === 'gust' && !s.garments.includes('scarf')) tSlide?.classList.add('cue-now');
-      }
+      const cueClass = inNow ? 'cue-now' : 'cue-ready';
+      if (atk.type === 'swipe') tJump?.classList.add(cueClass);
+      else if (atk.type === 'bite') tSlide?.classList.add(cueClass);
+      else if (atk.type === 'gust' && !s.garments.includes('scarf')) tSlide?.classList.add(cueClass);
     }
 
     // Warm Streak chip: glows brighter at each tier
@@ -1244,22 +1243,22 @@ export class UIManager {
             if (symEl) symEl.textContent = needsSlide ? '↓' : '↑';
             if (textEl) {
               if (actNow) {
-                textEl.textContent = `${needsSlide ? 'SLIDE NOW!' : 'JUMP NOW!'}${keyStr}`;
+                textEl.textContent = `${needsSlide ? 'SLIDE!' : 'JUMP!'}${keyStr}`;
               } else if (needsSlide) {
                 const slideNames: Record<string, string> = {
-                  eaves: 'Low eaves ahead',
-                  pine_branch: 'Low beam ahead',
-                  frozen_stream: 'Frozen stream — glide across'
+                  eaves: 'low eaves',
+                  pine_branch: 'low beam',
+                  frozen_stream: 'frozen stream'
                 };
-                textEl.textContent = `${slideNames[upcoming.kind] ?? 'Snowdrift'} — get ready to SLIDE`;
+                textEl.textContent = `SLIDE… ${slideNames[upcoming.kind] ?? 'snowdrift'}`;
               } else {
                 const jumpNames: Record<string, string> = {
-                  fence: 'Fence ahead',
-                  snowball: 'Rolling snowball',
-                  log_sled: 'Log in the road',
-                  sheep: 'Sheep on the road'
+                  fence: 'fence',
+                  snowball: 'snowball',
+                  log_sled: 'log',
+                  sheep: 'sheep'
                 };
-                textEl.textContent = `${jumpNames[upcoming.kind] ?? 'Snowdrift ahead'} — get ready to JUMP`;
+                textEl.textContent = `JUMP… ${jumpNames[upcoming.kind] ?? 'snowdrift'}`;
               }
             }
             if (fillEl) {
@@ -1268,10 +1267,7 @@ export class UIManager {
             }
             obsCueEl.classList.toggle('now', actNow);
             obsCueEl.classList.remove('hidden');
-            if (actNow) {
-              if (needsSlide) tSlide?.classList.add('cue-now');
-              else tJump?.classList.add('cue-now');
-            }
+            (needsSlide ? tSlide : tJump)?.classList.add(actNow ? 'cue-now' : 'cue-ready');
           }
         }
       }
