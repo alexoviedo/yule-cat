@@ -2050,7 +2050,7 @@ export class SceneManager {
     }
 
     // Rooftop run: the Cat leaps up onto the roofs and runs alongside
-    const lift = road && snapshot.cat.roofMode ? 3.1 : 0;
+    const lift = 0; // the Cat stays on the ground: there are no roofs beneath it to run on
     this.roofLift += (lift - this.roofLift) * Math.min(1, dt * 3.5);
     if (this.roofLift > 0.01) {
       this.catRig.root.position.y += this.roofLift;
@@ -2234,6 +2234,34 @@ export class SceneManager {
             }
 
             obj = grp;
+          } else if (visualKind === 'plank_bridge' && !isMidnight) {
+            // The bridge is built from separate plank sections so it can break up piece by piece
+            const extraB = this.extraObstacleArt('plank_bridge', obs.width)!;
+            const N = 10;
+            const grp = new THREE.Group();
+            const slices: Array<{ mesh: THREE.Mesh; t: number; tilt: number; burst: boolean }> = [];
+            for (let i = 0; i < N; i++) {
+              const geo = new THREE.PlaneGeometry(extraB.w / N, extraB.h);
+              const uv = geo.attributes.uv as THREE.BufferAttribute;
+              for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k)) / N);
+              const m = new THREE.Mesh(
+                geo,
+                new THREE.MeshLambertMaterial({
+                  map: extraB.tex,
+                  emissive: new THREE.Color(0x263a4d),
+                  emissiveIntensity: 0.44,
+                  transparent: true,
+                  depthWrite: false,
+                  side: THREE.DoubleSide
+                })
+              );
+              m.position.x = -extraB.w / 2 + ((i + 0.5) * extraB.w) / N;
+              m.renderOrder = 7;
+              grp.add(m);
+              slices.push({ mesh: m, t: 0, tilt: (i % 2 ? 1 : -1) * (0.55 + ((i * 37) % 7) * 0.09), burst: false });
+            }
+            grp.userData.slices = slices;
+            obj = grp;
           } else {
             const extra = this.extraObstacleArt(visualKind, obs.width);
             const tex = extra
@@ -2353,24 +2381,43 @@ export class SceneManager {
         if (obs.kind === 'snowball') {
           // The snowball rolls toward Sigga
           obj.rotation.z = -(obs.x * 1.6) + time * 0.5;
-        } else if (obs.kind === 'sheep' && !obs.cleared) {
-          // Walk cycle: legs step, the body only rocks a hair
+        } else if (obs.kind === 'sheep') {
+          // Walk cycle while grazing; once Sigga spooks it, it bolts off the road with a fast gallop
           const frames = this.assets.propSheepFrames;
-          const f = Math.floor(time * 12 + obs.id * 3) % frames.length;
+          const ud = obj.userData as { fleeT?: number };
+          if (obs.startled) ud.fleeT = Math.min(6, (ud.fleeT ?? 0) + this.lastDt);
+          const flee = ud.fleeT ?? 0;
+          const rate = obs.startled ? 20 : 12;
+          const f = Math.floor(time * rate + obs.id * 3) % frames.length;
           const mat = (obj as THREE.Mesh).material as THREE.MeshLambertMaterial;
           if (mat.map !== frames[f]) mat.map = frames[f];
-          obj.position.y += Math.abs(Math.sin(time * 12 + obs.id)) * 0.02;
-        } else if (obs.kind === 'plank_bridge') {
-          // Once the planks start to give way behind Sigga the bridge stays broken: it keeps sinking to
-          // its final wrecked pose and is never repaired (the flag outlives the set piece).
-          const behind = snapshot.player.x - (obs.x + obs.width * 0.5);
-          if (snapshot.setPiece?.kind === 'plank_bridge' && behind > -2) obj.userData.collapsed = true;
-          if (obj.userData.collapsed) {
-            const t = Math.min(1, ((obj.userData.cT as number | undefined) ?? 0) + this.lastDt * 0.9);
-            obj.userData.cT = t;
-            const e = t * t * (3 - 2 * t);
-            obj.position.y -= 2.4 * e;
-            obj.rotation.z = 0.5 * e * (obs.id % 2 ? 1 : -1);
+          obj.position.y += Math.abs(Math.sin(time * rate + obs.id)) * (obs.startled ? 0.07 : 0.02);
+          if (flee > 0) {
+            // Away from the road into the meadow (into the distance), and on ahead of Sigga
+            obj.position.x -= flee * 3.2;
+            obj.position.z -= Math.min(9, flee * 4.2);
+            obj.renderOrder = zToRenderOrder(obj.position.z, 0);
+          }
+        } else if (obs.kind === 'plank_bridge' && obj.userData.slices) {
+          // Planks give way behind Sigga and under the Cat's paws. Every section that has broken stays
+          // broken: it keeps falling to a wrecked pose and is never repaired.
+          const slices = obj.userData.slices as Array<{ mesh: THREE.Mesh; t: number; tilt: number; burst: boolean }>;
+          const sigX = -snapshot.player.x;
+          const catX = this.catRig.root.position.x;
+          const catOn = snapshot.phase === 'road';
+          const wx0 = obj.position.x;
+          for (const sl of slices) {
+            const sx = wx0 + sl.mesh.position.x;
+            const passed = sigX < sx - 0.9 || (catOn && catX < sx - 0.5 && catX > sx - 16);
+            if (passed && sl.t === 0) sl.t = 0.0001;
+            if (sl.t > 0 && sl.t < 1) sl.t = Math.min(1, sl.t + this.lastDt * 1.7);
+            if (sl.t > 0 && !sl.burst) {
+              sl.burst = true;
+              this.spawnSnowBurstWorld(sx, 0.5, 0.15, 6, 1.4);
+            }
+            const e = sl.t * sl.t;
+            sl.mesh.position.y = -2.6 * e;
+            sl.mesh.rotation.z = sl.tilt * Math.min(1, sl.t * 1.5);
           }
         }
 
@@ -2380,7 +2427,7 @@ export class SceneManager {
           const ud = obj.userData as { dmg?: number; dmgT?: number };
           const worldX = -obs.x;
           const trampleable =
-            obs.kind === 'fence' || obs.kind === 'snow_drift' || obs.kind === 'log_sled' || obs.kind === 'snowball';
+            obs.kind === 'fence' || obs.kind === 'snow_drift' || obs.kind === 'log_sled' || obs.kind === 'snowball' || obs.kind === 'frozen_stream';
           const catPassed =
             snapshot.phase === 'road' &&
             trampleable &&
@@ -2388,7 +2435,7 @@ export class SceneManager {
             this.catRig.root.position.x < worldX - 0.3 &&
             this.catRig.root.position.x > worldX - 14;
           let want = ud.dmg ?? 0;
-          if (obs.triggered && obs.kind !== 'sheep' && obs.kind !== 'frozen_stream') want = Math.max(want, 1);
+          if (obs.triggered && obs.kind !== 'sheep') want = Math.max(want, 1);
           if (catPassed) want = Math.max(want, 2);
           if (want > (ud.dmg ?? 0)) {
             ud.dmg = want;
@@ -2420,6 +2467,11 @@ export class SceneManager {
                 obj.rotation.z = 0;
                 obj.scale.set(1 + 0.5 * e, 1 - 0.58 * e, 1);
                 obj.position.y -= 0.36 * e;
+                break;
+              case 'frozen_stream':
+                obj.position.y -= 0.12 * e;
+                obj.scale.y = 1 - 0.1 * e;
+                (obj as THREE.Mesh).material && ((obj as THREE.Mesh).material as THREE.MeshLambertMaterial).color.setScalar(1 - 0.35 * e);
                 break;
               case 'eaves':
               case 'pine_branch':

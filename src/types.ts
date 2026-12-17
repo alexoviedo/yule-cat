@@ -107,6 +107,7 @@ export interface RoadObstacle {
   slammed: boolean;
   vx?: number;        // moving obstacles (snowball rolls toward Sigga, sheep wanders)
   cleared?: boolean;  // already counted toward the Warm Streak
+  startled?: boolean; // sheep that has bolted off the road (no longer an obstacle)
 }
 
 export interface WoolPickup {

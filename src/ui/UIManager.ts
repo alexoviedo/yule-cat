@@ -656,8 +656,8 @@ export class UIManager {
         ? `
         <div class="hud-bottom">
           <div class="touch-pad">
-            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive"><span class="cue-ring"></span><span class="t-label">JUMP</span><span class="cue-bar"><span class="cue-zone"></span><span class="cue-fill"></span></span></button>
-            <button id="t-slide" data-hold="slide" class="touch-btn interactive"><span class="cue-ring"></span><span class="t-label">SLIDE</span><span class="cue-bar"><span class="cue-zone"></span><span class="cue-fill"></span></span></button>
+            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive"><span class="cue-ring"></span><span class="t-label">JUMP</span></button>
+            <button id="t-slide" data-hold="slide" class="touch-btn interactive"><span class="cue-ring"></span><span class="t-label">SLIDE</span></button>
           </div>
           <div class="road-footer-stack">
             ${
@@ -676,12 +676,11 @@ export class UIManager {
                 ? `<div class="road-key-whisper">${controlsWhisper(getDevice(), sprintEnabled)}</div>`
                 : ''
             }
-            <div class="road-thread-wrap">
-              <span class="road-thread-label">${
-                s.phase === 'midnight' ? 'To the Church' : `To ${farmName}`
-              }</span>
-              <div class="progress-track-mini">
-                <div id="leg-progress-fill" class="progress-fill-mini" style="width:0%"></div>
+            <div id="cue-timer" class="cue-timer idle">
+              <span id="cue-timer-label" class="cue-timer-label">Watch the Cat</span>
+              <div class="cue-timer-track">
+                <div id="cue-timer-zone" class="cue-timer-zone"></div>
+                <div id="cue-timer-fill" class="cue-timer-fill"></div>
               </div>
             </div>
           </div>
@@ -703,6 +702,15 @@ export class UIManager {
             <div class="leash-track">
               <div id="leash-fill" class="leash-fill" style="width:${Math.round(s.cat.leash * 100)}%"></div>
             </div>
+            ${
+            s.phase === 'road' || s.phase === 'midnight'
+              ? `<div class="road-thread-wrap in-top">
+              <span class="road-thread-label">${s.phase === 'midnight' ? 'To the Church' : `To ${farmName}`}</span>
+              <div class="progress-track-mini"><div id="leg-progress-fill" class="progress-fill-mini" style="width:0%"></div></div>
+            </div>`
+              : ''
+          }
+
           </div>
 
           <div class="hud-counters">
@@ -1062,6 +1070,20 @@ export class UIManager {
     const tSlide = this.root.querySelector<HTMLElement>('#t-slide');
     tJump?.classList.remove('cue-now', 'cue-ready');
     tSlide?.classList.remove('cue-now', 'cue-ready');
+    const timerEl = this.root.querySelector<HTMLElement>('#cue-timer');
+    const setTimer = (label: string, fill: number, zone: number, now: boolean): void => {
+      if (!timerEl) return;
+      timerEl.classList.remove('idle');
+      timerEl.classList.toggle('now', now);
+      const l = this.root.querySelector<HTMLElement>('#cue-timer-label');
+      if (l && l.textContent !== label) l.textContent = label;
+      this.root.querySelector<HTMLElement>('#cue-timer-fill')?.style.setProperty('width', `${Math.round(Math.max(0, Math.min(1, fill)) * 100)}%`);
+      this.root.querySelector<HTMLElement>('#cue-timer-zone')?.style.setProperty('width', `${Math.round(zone * 100)}%`);
+    };
+    if (timerEl) {
+      timerEl.classList.add('idle');
+      timerEl.classList.remove('now');
+    }
 
     const diffCfg = DIFFICULTY_CONFIGS[s.difficulty];
     if ((s.phase === 'road' || s.phase === 'midnight') && diffCfg.sprintEnabled) {
@@ -1164,6 +1186,12 @@ export class UIManager {
         pressBtn.style.setProperty('--ring', (1 + ramp * 0.8).toFixed(3));
         pressBtn.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - left / CUE_LEAD)).toFixed(3));
         pressBtn.style.setProperty('--zone', (CUE_WINDOW / CUE_LEAD).toFixed(3));
+        setTimer(
+          pressBtn === tJump ? '↑ JUMP' : '↓ SLIDE',
+          1 - left / CUE_LEAD,
+          CUE_WINDOW / CUE_LEAD,
+          left <= CUE_WINDOW
+        );
       }
     }
 
@@ -1231,7 +1259,6 @@ export class UIManager {
               o.kind === 'snow_drift' ||
               o.kind === 'snowball' ||
               o.kind === 'log_sled' ||
-              o.kind === 'sheep' ||
               o.kind === 'pine_branch' ||
               o.kind === 'frozen_stream') &&
             o.x - o.width * 0.5 - s.player.x > -0.1 &&
@@ -1290,6 +1317,7 @@ export class UIManager {
               cueBtn?.classList.add(actNow ? 'cue-now' : 'cue-ready');
               cueBtn?.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - tti / CUE_LEAD)).toFixed(3));
               cueBtn?.style.setProperty('--zone', (CUE_WINDOW / CUE_LEAD).toFixed(3));
+              setTimer(needsSlide ? '↓ SLIDE' : '↑ JUMP', 1 - tti / CUE_LEAD, CUE_WINDOW / CUE_LEAD, actNow);
               cueBtn?.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, (tti - CUE_WINDOW) / (CUE_LEAD - CUE_WINDOW))) * 0.8).toFixed(3));
             }
           }

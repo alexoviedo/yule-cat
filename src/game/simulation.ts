@@ -1008,7 +1008,7 @@ export class LastStitchSimulation {
       const warn: Record<SetPieceKind, string> = {
         plank_bridge: 'A rickety plank bridge ahead — keep running, do not stop!',
         sled_ride: 'A sled waits at the hill top — jump the hazards!',
-        rooftop_run: 'The Cat bounds up onto the rooftops!',
+        rooftop_run: 'The Cat cuts across the fields!',
         barn_hide: 'Duck into the barn — keep still when its eye passes!'
       };
       this.showBanner(warn[kind], 2.6);
@@ -1034,7 +1034,7 @@ export class LastStitchSimulation {
       this.eventsQueue.push({ type: 'set_piece_start', detail: kind });
       this.lastSetPieceKind = kind;
       if (kind === 'barn_hide') this.hideTimeLeft = 6.4;
-      if (kind === 'rooftop_run') this.showBanner('Run! The Cat is racing along the roofs.', 2.2);
+      if (kind === 'rooftop_run') this.showBanner('Run! Take the roofs while the Cat races below.', 2.2);
       if (kind === 'sled_ride') this.showBanner('Whee! Jump the hazards!', 1.8);
     }
 
@@ -1171,6 +1171,12 @@ export class LastStitchSimulation {
     const pHeight = (p.sliding || p.bracing ? 0.82 : 1.55) * p.hitboxScale;
 
     for (const obs of this.obstacles) {
+      if (obs.kind === 'sheep' && !obs.startled && obs.x - p.x < 11 && obs.x - p.x > -3) {
+        // Sheep spook as Sigga runs up and bolt off the road: they are scenery that reacts, never a hazard
+        obs.startled = true;
+        obs.triggered = true;
+        obs.cleared = true;
+      }
       if (obs.kind === 'barn_door') {
         // Hurðaskellir automatically slams doors behind Sigga as she passes!
         if (!obs.slammed && p.x > obs.x + 0.4) {
