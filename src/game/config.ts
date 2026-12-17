@@ -248,6 +248,10 @@ export interface DifficultyConfig {
   farmCleanWindowBonus: number;
   farmPawIntervalMult: number;
   slideDurationBonus: number;
+  /** Share of an obstacle's footprint that can hurt Sigga (1 = full sprite). Gentler modes forgive clipping. */
+  hitReach: number;
+  /** Share of the full clearance height a jump must reach. */
+  clearScale: number;
   attackActiveGrace: number;
   decoyRechargeSeconds: number;
   sprintEnabled: boolean;
@@ -278,7 +282,9 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     stopAttackCooldownBase: [10.5, 9.5, 8.5, 7.5],
     farmCleanWindowBonus: 0.2,
     farmPawIntervalMult: 1.75,
-    slideDurationBonus: 0.12,
+    slideDurationBonus: 0.45,
+    hitReach: 0.6,
+    clearScale: 0.6,
     attackActiveGrace: 0.14,
     decoyRechargeSeconds: 12.0,
     sprintEnabled: true,
@@ -307,7 +313,9 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     stopAttackCooldownBase: [3.8, 3.3, 3.0, 2.3],
     farmCleanWindowBonus: 0.0,
     farmPawIntervalMult: 1.0,
-    slideDurationBonus: 0.02,
+    slideDurationBonus: 0.12,
+    hitReach: 0.8,
+    clearScale: 0.8,
     attackActiveGrace: 0.06,
     decoyRechargeSeconds: SIM_CONFIG.decoyRechargeSeconds,
     sprintEnabled: true,
@@ -337,6 +345,8 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     farmCleanWindowBonus: 0.0,
     farmPawIntervalMult: 0.95,
     slideDurationBonus: 0,
+    hitReach: 1,
+    clearScale: 1,
     attackActiveGrace: 0.06,
     decoyRechargeSeconds: SIM_CONFIG.decoyRechargeSeconds,
     sprintEnabled: false,

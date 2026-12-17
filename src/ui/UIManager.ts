@@ -19,6 +19,7 @@ import { getUpgradeCost } from '../storage';
 import { cap, controlsWhisper, getDevice, keyFor } from '../device';
 import { bindHoldDelegate, fullscreenSupported, toggleFullscreen } from '../mobile';
 import { settings } from '../settings';
+import { attackOpenOffset, obstacleWindow, pressKindFor } from '../game/timing';
 
 export interface UICallbacks {
   onStartRun: () => void;
@@ -593,7 +594,6 @@ export class UIManager {
       s.phase === 'road' || s.phase === 'midnight'
         ? `
         <div id="lantern-chip" class="lantern-chip hidden"></div>
-        <div id="hide-cue" class="hide-cue hidden"><span id="hide-cue-text"></span></div>
         <div id="obstacle-cue" class="obstacle-cue hidden">
           <div class="obstacle-cue-row">
             <span id="obstacle-cue-sym" class="obstacle-cue-sym">↑</span>
@@ -1086,6 +1086,23 @@ export class UIManager {
       timerEl.classList.add('idle');
       timerEl.classList.remove('now');
     }
+    /**
+     * Draws one press cue from its real window: `open`/`close` are seconds from now between which the
+     * press is guaranteed to work. The bar fills toward `close`; the gold zone IS the window.
+     * Returns true while the cue is live.
+     */
+    const drawCue = (btn: HTMLElement | null, label: string, open: number, close: number, lead: number): boolean => {
+      if (!btn || open > lead || close < -0.05) return false;
+      const w = Math.max(0.12, close - open);
+      const total = lead + w;
+      const now = open <= 0;
+      btn.classList.add(now ? 'cue-now' : 'cue-ready');
+      btn.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, open / lead)) * 0.8).toFixed(3));
+      btn.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - close / total)).toFixed(3));
+      btn.style.setProperty('--zone', (w / total).toFixed(3));
+      setTimer(label, 1 - close / total, w / total, now);
+      return true;
+    };
 
     const diffCfg = DIFFICULTY_CONFIGS[s.difficulty];
     if ((s.phase === 'road' || s.phase === 'midnight') && diffCfg.sprintEnabled) {
@@ -1143,7 +1160,11 @@ export class UIManager {
     const callout = this.root.querySelector<HTMLElement>('.attack-callout');
 
     if (hasAttackCue && atk.type && callout) {
-      const actionWindow = atk.type === 'swipe' || atk.type === 'bite' || atk.type === 'gust' ? CUE_WINDOW : Infinity;
+      const hasSocksNow = s.garments.includes('socks');
+      const actionWindow =
+        atk.type === 'swipe' || atk.type === 'bite' || atk.type === 'gust'
+          ? attackOpenOffset(atk.type, s.difficulty, hasSocksNow)
+          : Infinity;
       const inNow =
         atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer <= actionWindow);
       const progress =
@@ -1181,20 +1202,10 @@ export class UIManager {
           : atk.type === 'bite' || (atk.type === 'gust' && !s.garments.includes('scarf'))
             ? tSlide
             : null;
-      const cueLive = atk.stage === 'active' || atk.timer <= CUE_LEAD;
-      if (pressBtn && cueLive) {
+      if (pressBtn && Number.isFinite(actionWindow)) {
         const left = atk.stage === 'active' ? 0 : atk.timer;
-        const ramp = Math.max(0, Math.min(1, (left - CUE_WINDOW) / (CUE_LEAD - CUE_WINDOW)));
-        pressBtn.classList.add(left <= CUE_WINDOW ? 'cue-now' : 'cue-ready');
-        pressBtn.style.setProperty('--ring', (1 + ramp * 0.8).toFixed(3));
-        pressBtn.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - left / CUE_LEAD)).toFixed(3));
-        pressBtn.style.setProperty('--zone', (CUE_WINDOW / CUE_LEAD).toFixed(3));
-        setTimer(
-          pressBtn === tJump ? '↑ JUMP' : '↓ SLIDE',
-          1 - left / CUE_LEAD,
-          CUE_WINDOW / CUE_LEAD,
-          left <= CUE_WINDOW
-        );
+        // open = seconds until pressing starts to count, close = until the strike lands
+        drawCue(pressBtn, pressBtn === tJump ? '↑ JUMP' : '↓ SLIDE', left - actionWindow, left, CUE_LEAD);
       }
     }
 
@@ -1227,19 +1238,6 @@ export class UIManager {
         lanternEl.textContent = txt[pt] ?? '🏮 The Cat is about to strike';
       }
     }
-    // Barn hide: hold still while the Cat's eye sweeps past
-    const hideEl = this.root.querySelector<HTMLElement>('#hide-cue');
-    if (hideEl) {
-      const sp = s.setPiece;
-      const hiding = !!sp && sp.kind === 'barn_hide' && sp.active;
-      hideEl.classList.toggle('hidden', !hiding);
-      if (hiding && sp) {
-        hideEl.classList.toggle('now', sp.exposed);
-        const t = this.root.querySelector<HTMLElement>('#hide-cue-text');
-        if (t) t.textContent = sp.exposed ? 'HOLD STILL! The eye is on the barn' : 'Hide in the hay… wait for the eye to look away';
-      }
-    }
-
     const obsCueEl = this.root.querySelector<HTMLElement>('#obstacle-cue');
     const showObstacleCues =
       (s.phase === 'road' || s.phase === 'midnight') &&
@@ -1268,18 +1266,15 @@ export class UIManager {
             o.x - o.width * 0.5 - s.player.x < 22
         );
         if (upcoming) {
-          const frontDist = upcoming.x - upcoming.width * 0.5 - s.player.x;
-          const tti = frontDist / Math.max(4, s.player.speed);
-          if (tti <= CUE_LEAD) {
-            shownObs = false;
-            const needsSlide =
-              !s.player.sledding &&
-              (upcoming.kind === 'eaves' ||
-                upcoming.kind === 'pine_branch' ||
-                upcoming.kind === 'frozen_stream' ||
-                (upcoming.kind === 'snow_drift' && s.garments.includes('socks')));
+          const hasSocksNow = s.garments.includes('socks');
+          const press = pressKindFor(upcoming.kind, hasSocksNow);
+          const win = press
+            ? obstacleWindow(upcoming, s.player.x, s.player.speed, s.difficulty, press, hasSocksNow, s.player.hitboxScale)
+            : null;
+          if (press && win && win.open <= CUE_LEAD && win.close > -0.05) {
+            const needsSlide = press === 'slide' && !s.player.sledding;
             const alreadyActing = needsSlide ? s.player.sliding : !(s.player.grounded || s.player.onRoof);
-            const actNow = tti <= CUE_WINDOW && !alreadyActing;
+            const actNow = win.open <= 0 && !alreadyActing;
             const dev = getDevice();
             const keyStr = dev === 'touch' ? '' : ` (${keyFor(needsSlide ? 'slide' : 'jump', dev)})`;
             const symEl = this.root.querySelector<HTMLElement>('#obstacle-cue-sym');
@@ -1307,7 +1302,8 @@ export class UIManager {
               }
             }
             if (fillEl) {
-              const fillPct = Math.max(0, Math.min(100, Math.round((1 - Math.max(0, tti) / CUE_LEAD) * 100)));
+              const w = Math.max(0.12, win.close - win.open);
+              const fillPct = Math.max(0, Math.min(100, Math.round((1 - win.close / (CUE_LEAD + w)) * 100)));
               fillEl.style.width = `${fillPct}%`;
             }
             obsCueEl.classList.toggle('now', actNow);
@@ -1315,13 +1311,8 @@ export class UIManager {
               shownObs = true;
               obsCueEl.classList.remove('hidden');
             }
-            const cueBtn = needsSlide ? tSlide : tJump;
             if (!alreadyActing) {
-              cueBtn?.classList.add(actNow ? 'cue-now' : 'cue-ready');
-              cueBtn?.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - tti / CUE_LEAD)).toFixed(3));
-              cueBtn?.style.setProperty('--zone', (CUE_WINDOW / CUE_LEAD).toFixed(3));
-              setTimer(needsSlide ? '↓ SLIDE' : '↑ JUMP', 1 - tti / CUE_LEAD, CUE_WINDOW / CUE_LEAD, actNow);
-              cueBtn?.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, (tti - CUE_WINDOW) / (CUE_LEAD - CUE_WINDOW))) * 0.8).toFixed(3));
+              drawCue(needsSlide ? tSlide : tJump, needsSlide ? '↓ SLIDE' : '↑ JUMP', win.open, win.close, CUE_LEAD);
             }
           }
         }

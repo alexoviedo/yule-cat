@@ -1,3 +1,4 @@
+import { attackOpenOffset } from './timing';
 import type {
   BoonId,
   CatAttackType,
@@ -178,7 +179,10 @@ export function updateCatAI(
     const prevTimer = atk.timer;
     atk.timer -= dt;
     // "NOW" cue: the moment the input window opens (matches the HUD's gold flash)
-    const nowWindow = atk.type === 'swipe' || atk.type === 'bite' || atk.type === 'gust' ? 0.65 : 0;
+    const nowWindow =
+      atk.type === 'swipe' || atk.type === 'bite' || atk.type === 'gust'
+        ? attackOpenOffset(atk.type, diffCfg, hasSocks)
+        : 0;
     if (nowWindow > 0 && prevTimer > nowWindow && atk.timer <= nowWindow) {
       events.push({ type: 'cat_now', detail: atk.type ?? undefined });
     }

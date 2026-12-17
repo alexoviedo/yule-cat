@@ -340,7 +340,7 @@ export interface SimulationSnapshot {
   setPiece: SetPieceState | null;
 }
 
-export type SetPieceKind = 'rooftop_run' | 'sled_ride' | 'plank_bridge' | 'barn_hide';
+export type SetPieceKind = 'rooftop_run' | 'sled_ride' | 'plank_bridge';
 
 export interface SetPieceState {
   kind: SetPieceKind;
@@ -348,8 +348,5 @@ export interface SetPieceState {
   endX: number;
   active: boolean;
   progress: number; // 0..1 across the segment
-  timer: number;    // barn_hide: seconds left
-  eyeSweep: number; // barn_hide: -1..1 eye position, |x|<0.35 = looking at the barn
-  exposed: boolean; // barn_hide: Cat's eye is over the barn right now
   telegraph: number; // seconds until it starts (banner / warning)
 }

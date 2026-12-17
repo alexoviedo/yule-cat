@@ -1972,9 +1972,8 @@ export class SceneManager {
   private sledMesh: THREE.Mesh | null = null;
   private slickMeshes: THREE.Mesh[] = [];
   private roofLift = 0;
-  private hideEyeGlow: THREE.Mesh | null = null;
 
-  /** Orbiting sausage guard, slippery wool trails, sled, rooftop Cat and the barn-hide eye glow. */
+  /** Orbiting sausage guard, slippery wool trails, sled, and the rooftop Cat. */
   private syncSetPieceVisuals(snapshot: SimulationSnapshot, dt: number, time: number): void {
     const road = snapshot.phase === 'road';
     const p = snapshot.player;
@@ -2055,42 +2054,6 @@ export class SceneManager {
     if (this.roofLift > 0.01) {
       this.catRig.root.position.y += this.roofLift;
       this.catRig.root.position.z -= this.roofLift * 0.03;
-    }
-
-    // Barn hide: a sweeping amber glow shows where the Cat's eye is looking
-    const hiding = snapshot.setPiece && snapshot.setPiece.kind === 'barn_hide' && snapshot.setPiece.active;
-    if (hiding && !this.hideEyeGlow) {
-      this.hideEyeGlow = new THREE.Mesh(
-        new THREE.PlaneGeometry(9, 5),
-        new THREE.MeshBasicMaterial({
-          map: (() => {
-            const c = document.createElement('canvas');
-            c.width = c.height = 128;
-            const g = c.getContext('2d')!;
-            const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-            grad.addColorStop(0, 'rgba(255,200,110,1)');
-            grad.addColorStop(0.5, 'rgba(255,170,70,0.35)');
-            grad.addColorStop(1, 'rgba(255,150,50,0)');
-            g.fillStyle = grad;
-            g.fillRect(0, 0, 128, 128);
-            return new THREE.CanvasTexture(c);
-          })(),
-          transparent: true,
-          opacity: 0.0,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending
-        })
-      );
-      this.scene.add(this.hideEyeGlow);
-    }
-    if (this.hideEyeGlow) {
-      this.hideEyeGlow.visible = !!hiding;
-      if (hiding && snapshot.setPiece) {
-        const sp = snapshot.setPiece;
-        this.hideEyeGlow.position.set(sx + sp.eyeSweep * 5.5, 2.6, 0.4);
-        this.hideEyeGlow.renderOrder = zToRenderOrder(0.4, 14);
-        (this.hideEyeGlow.material as THREE.MeshBasicMaterial).opacity = sp.exposed ? 0.3 : 0.14;
-      }
     }
   }
 

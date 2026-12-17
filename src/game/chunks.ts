@@ -268,17 +268,11 @@ function buildSetPieceChunk(kind: SetPieceKind): ChunkBlueprint {
         pickups: [pk(12, 1.3), pk(17, 2.5), pk(22, 1.3), pk(26, 2.4), pk(31, 1.3), pk(35, 2.5), pk(40, 1.3)]
       };
     case 'rooftop_run':
+    default:
       return {
         name: 'Rooftop Run', length: 40, minStop: 1, theme: 'any', difficulty: 2, midnightOk: false,
         obstacles: [ob('roof_ledge', 12, 4.8, 1.65), ob('roof_ledge', 22, 4.8, 1.65), FENCE(33)],
         pickups: [pk(11, 2.55, 2, true), pk(14, 2.55, 2, true), pk(21, 2.55, 2, true), pk(24, 2.55, 2, true), pk(33, 2.4)]
-      };
-    case 'barn_hide':
-    default:
-      return {
-        name: 'Hide in the Barn', length: 32, minStop: 1, theme: 'any', difficulty: 1, midnightOk: false,
-        obstacles: [],
-        pickups: [pk(12, 1.1, 2), pk(14, 1.1, 2), pk(16, 1.1, 2)]
       };
   }
 }
@@ -287,8 +281,7 @@ function buildSetPieceChunk(kind: SetPieceKind): ChunkBlueprint {
 const SET_PIECE_RANGE: Record<SetPieceKind, [number, number]> = {
   plank_bridge: [11, 25],
   sled_ride: [8, 40],
-  rooftop_run: [8, 30],
-  barn_hide: [10, 20]
+  rooftop_run: [8, 30]
 };
 
 /** Which button an obstacle asks for (null = no press needed). */

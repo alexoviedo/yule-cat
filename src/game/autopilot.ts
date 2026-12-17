@@ -1,3 +1,4 @@
+import { attackOpenOffset, obstacleWindow, pressKindFor } from './timing';
 import type { BoonId, InputFrame, SimulationSnapshot } from '../types';
 import { SIM_CONFIG } from './config';
 
@@ -164,9 +165,6 @@ export class AutopilotBot {
     const cat = snapshot.cat;
     const atk = cat.attack;
     const sp = snapshot.setPiece;
-    const hiding = !!sp && sp.kind === 'barn_hide' && sp.active;
-    // Barn hide: stay perfectly still while the Cat's eye sweeps past
-    if (hiding) return;
     const onBridge = !!sp && sp.kind === 'plank_bridge' && sp.active;
     const sledding = p.sledding;
 
@@ -233,10 +231,10 @@ export class AutopilotBot {
           const lateGate =
             !this.attackLate || (atk.stage === 'active' && atk.timer < atk.activeDuration - 0.10);
           if (lateGate) {
-            if (atk.type === 'swipe' && (atk.timer < 0.44 || atk.stage === 'active')) {
+            if (atk.type === 'swipe' && (atk.timer < attackOpenOffset('swipe', snapshot.difficulty, snapshot.garments.includes('socks')) * 0.6 || atk.stage === 'active')) {
               frame.jumpPressed = true;
               frame.jumpHeld = true;
-            } else if (atk.type === 'bite' && (atk.timer < 0.42 || atk.stage === 'active')) {
+            } else if (atk.type === 'bite' && (atk.timer < attackOpenOffset('bite', snapshot.difficulty, snapshot.garments.includes('socks')) * 0.6 || atk.stage === 'active')) {
               frame.slidePressed = !p.sliding;
               frame.slideHeld = true;
             } else if (atk.type === 'gust') {
@@ -252,7 +250,7 @@ export class AutopilotBot {
     }
 
     // 3. React to upcoming hazardous road obstacles (never let roof_ledge or barn_door shadow them)
-    const upcoming = snapshot.obstacles.find(
+    const upcoming = [...snapshot.obstacles].sort((a, b) => a.x - b.x).find(
       (o) =>
         !o.triggered &&
         (o.kind === 'fence' ||
@@ -260,15 +258,15 @@ export class AutopilotBot {
           o.kind === 'snow_drift' ||
           o.kind === 'snowball' ||
           o.kind === 'log_sled' ||
-          o.kind === 'sheep' ||
           o.kind === 'pine_branch' ||
           o.kind === 'frozen_stream') &&
         o.x + o.width * 0.5 > p.x - 0.55 &&
-        o.x < p.x + 5.2
+        o.x < p.x + 10
     );
     if (upcoming) {
       if (upcoming.id !== this.lastObstacleDecidedId) {
         this.lastObstacleDecidedId = upcoming.id;
+        this.obstacleFrac = -1;
         this.obstacleMiss = this.rng() > this.profile.obstacleAccuracy;
         this.obstacleLate = this.rng() < this.profile.lateJumpRate;
       }
@@ -280,47 +278,30 @@ export class AutopilotBot {
           atk.type !== null &&
           (atk.type === 'bite' || atk.type === 'gust') &&
           (atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer < 0.28));
-
-        const jumpy =
-          upcoming.kind === 'fence' ||
-          upcoming.kind === 'snowball' ||
-          upcoming.kind === 'log_sled' ||
-          upcoming.kind === 'sheep';
-        if (jumpy) {
-          // A rolling snowball closes faster than a fence, so jump a little earlier
-          const lead = upcoming.kind === 'snowball' ? 1.35 : 1;
-          const triggerDist = this.obstacleLate ? 0.55 * lead : 3.1 * lead;
-          if (dist < triggerDist && dist > 0.05 && (!dodgingLowAttack || dist <= 2.4)) {
-            frame.jumpPressed = true;
-            frame.jumpHeld = true;
+        const hasSocksNow = snapshot.garments.includes('socks');
+        const press = sledding ? 'jump' : pressKindFor(upcoming.kind, hasSocksNow);
+        // The same window the HUD cue shows: press inside [open, close], at a profile-dependent point of it.
+        const win = press
+          ? obstacleWindow(upcoming, p.x, p.speed, snapshot.difficulty, press, hasSocksNow, p.hitboxScale)
+          : null;
+        if (press && win) {
+          if (this.obstacleFrac < 0) {
+            this.obstacleFrac = this.obstacleLate
+              ? 0.92
+              : this.profile === PERFECT_PROFILE
+                ? 0.5
+                : 0.25 + this.rng() * 0.4;
           }
-        } else if (
-          upcoming.kind === 'eaves' ||
-          upcoming.kind === 'pine_branch' ||
-          upcoming.kind === 'frozen_stream'
-        ) {
-          const triggerDist = this.obstacleLate ? 0.65 : 3.6;
-          if (sledding) {
-            // The sled can't slide; hop instead
-            if (dist < 2.6 && dist > 0.05) {
+          const target = win.open + this.obstacleFrac * (win.close - win.open);
+          const inReach = dist > -(upcoming.width * 0.5 + 0.5);
+          if (target <= 0 && inReach) {
+            if (press === 'slide') {
+              frame.slidePressed = !p.sliding;
+              frame.slideHeld = true;
+            } else if (!dodgingLowAttack || dist <= 2.4) {
               frame.jumpPressed = true;
               frame.jumpHeld = true;
             }
-          } else
-          if (dist < triggerDist && dist > -(upcoming.width * 0.5 + 0.5)) {
-            frame.slidePressed = !p.sliding;
-            frame.slideHeld = true;
-          }
-        } else if (upcoming.kind === 'snow_drift') {
-          const triggerDist = this.obstacleLate ? 0.55 : 2.9;
-          if (snapshot.garments.includes('socks')) {
-            if (dist < triggerDist && dist > -(upcoming.width * 0.5 + 0.35)) {
-              frame.slidePressed = !p.sliding;
-              frame.slideHeld = true;
-            }
-          } else if (dist < triggerDist && dist > 0.05 && (!dodgingLowAttack || dist <= 2.4)) {
-            frame.jumpPressed = true;
-            frame.jumpHeld = true;
           }
         }
       }
@@ -342,6 +323,7 @@ export class AutopilotBot {
     }
   }
 
+  private obstacleFrac = -1;
   private chalReadyPrev = false;
   private chalTimer = 0;
   private chalWill = true;

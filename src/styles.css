@@ -1873,7 +1873,7 @@ html.reduce-motion *::after {
   min-height: 48px;
 }
 
-/* --- Batch 2: Warm Streak, lantern preview, barn hide --- */
+/* --- Batch 2: Warm Streak, lantern preview --- */
 .hud-streak {
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -1885,7 +1885,7 @@ html.reduce-motion *::after {
   text-shadow: 0 0 6px rgba(255, 170, 60, 0.7);
   animation: streak-pop 0.35s ease-out;
 }
-.hud-streak.hidden, .lantern-chip.hidden, .hide-cue.hidden { display: none; }
+.hud-streak.hidden, .lantern-chip.hidden { display: none; }
 .hud-streak[data-tier='3'] { box-shadow: 0 0 12px 2px rgba(255, 190, 80, 0.55); background: rgba(150, 80, 20, 0.65); }
 .hud-streak[data-tier='4'] { box-shadow: 0 0 18px 4px rgba(255, 215, 110, 0.8); background: rgba(190, 110, 20, 0.75); color: #fff; }
 @keyframes streak-pop { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
@@ -1905,22 +1905,6 @@ html.reduce-motion *::after {
   white-space: nowrap;
   z-index: 6;
 }
-.hide-cue {
-  position: absolute;
-  top: 28%;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 18px;
-  border-radius: 14px;
-  font-weight: 800;
-  color: #cfe3ff;
-  background: rgba(10, 20, 45, 0.72);
-  border: 1px solid rgba(150, 190, 255, 0.5);
-  pointer-events: none;
-  text-align: center;
-  z-index: 6;
-}
-.hide-cue.now { color: #fff2c0; background: rgba(120, 50, 10, 0.8); border-color: rgba(255, 190, 80, 0.9); animation: streak-pop 0.4s ease-out infinite alternate; }
 
 /* --- Batch 3: rotating farm challenges --- */
 .chal-title { text-align: center; font-weight: 800; letter-spacing: 0.06em; color: #ffe3a0; font-size: 13px; margin-bottom: 2px; }
