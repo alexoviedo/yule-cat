@@ -291,6 +291,23 @@ const SET_PIECE_RANGE: Record<SetPieceKind, [number, number]> = {
   barn_hide: [10, 20]
 };
 
+/** Which button an obstacle asks for (null = no press needed). */
+function pressButton(kind: ObstacleKind): 'J' | 'S' | null {
+  switch (kind) {
+    case 'fence':
+    case 'snow_drift':
+    case 'snowball':
+    case 'log_sled':
+      return 'J';
+    case 'eaves':
+    case 'pine_branch':
+    case 'frozen_stream':
+      return 'S';
+    default:
+      return null;
+  }
+}
+
 export class RoadChunkSpawner {
   private nextId = 1;
   private cursorX = 18;
@@ -299,6 +316,18 @@ export class RoadChunkSpawner {
   private placedChunks = 0;
   private pendingSetPiece: SetPieceKind | null = null;
   private rng: () => number;
+  // Input-spacing rule: obstacles are only placed if the player has had time to finish the previous press
+  private spaceSpeed = 8;
+  private gapSame = 2;
+  private gapDiff = 1.4;
+  private lastEvent: { front: number; btn: 'J' | 'S' } | null = null;
+
+  /** Called every frame: how fast Sigga runs and how many seconds each kind of press needs after the last one. */
+  public setSpacing(speed: number, gapSame: number, gapDiff: number): void {
+    this.spaceSpeed = Math.max(4, speed);
+    this.gapSame = gapSame;
+    this.gapDiff = gapDiff;
+  }
 
   constructor(rng: () => number) {
     this.rng = rng;
@@ -310,6 +339,7 @@ export class RoadChunkSpawner {
     this.usedThisStop.clear();
     this.placedChunks = 0;
     this.pendingSetPiece = null;
+    this.lastEvent = null;
   }
 
   /** Schedule a set piece to appear a few chunks into this stop. */
@@ -366,7 +396,23 @@ export class RoadChunkSpawner {
       }
       const baseX = this.cursorX;
 
+      const isSet = setKind !== null;
       for (const o of chunk.obstacles) {
+        if (!isSet) {
+          const btn = pressButton(o.kind);
+          if (btn) {
+            // Where Sigga actually meets it: obstacles that roll toward her (snowballs) arrive sooner
+            const closing = o.vx && o.vx < 0 ? -o.vx : 0;
+            const rawFront = baseX + o.dx - o.width * 0.5;
+            const front = playerX + ((rawFront - playerX) * this.spaceSpeed) / (this.spaceSpeed + closing);
+            const last = this.lastEvent;
+            if (last) {
+              const need = (last.btn === btn ? this.gapSame : this.gapDiff) * this.spaceSpeed;
+              if (front - last.front < need) continue; // too soon after the last press: leave this one out
+            }
+            this.lastEvent = { front, btn };
+          }
+        }
         obstacles.push({
           id: this.nextId++,
           kind: o.kind,

@@ -480,6 +480,8 @@ export class LastStitchSimulation {
     this.player.sledding = false;
     this.player.airJumpsLeft = 0;
     this.spawner.queueSetPiece(stop <= 3 ? this.setPiecePlan[stop] ?? null : null);
+    const dc = DIFFICULTY_CONFIGS[this.difficulty];
+    this.spawner.setSpacing(this.player.baseSpeed * dc.roadSpeedMult, dc.inputGapSame, dc.inputGapDiff);
     this.spawner.fillAhead(this.player.x, stop, this.obstacles, this.pickups, this.setPieceSegments);
 
     if (!isRetry) {
@@ -902,6 +904,7 @@ export class LastStitchSimulation {
     }
 
     // Spawn shuffled chunks ahead
+    this.spawner.setSpacing(Math.max(p.speed, p.baseSpeed * diffCfg.roadSpeedMult), diffCfg.inputGapSame, diffCfg.inputGapDiff);
     this.spawner.fillAhead(p.x, this.stopIndex, this.obstacles, this.pickups, this.setPieceSegments);
 
     // Update active thrown decoys & check if Cat bats them

@@ -131,7 +131,7 @@ export function updateCatAI(
       cat.previewType = pickFairAttack(
         stopIndex, player, obstacles,
         Math.max(SIM_CONFIG.minTelegraphSeconds, diffCfg.stopTelegraphBase[stopIdx]),
-        diffCfg.roadSpeedMult, hasSocks, rng
+        diffCfg.roadSpeedMult, hasSocks, rng, diffCfg.inputGapSame, diffCfg.inputGapDiff
       );
     }
     if (cat.attackCooldown <= 0 && cat.doorDelayTimer <= 0) {
@@ -152,7 +152,9 @@ export function updateCatAI(
               telegraph,
               diffCfg.roadSpeedMult,
               hasSocks,
-              rng
+              rng,
+              diffCfg.inputGapSame,
+              diffCfg.inputGapDiff
             );
       if (candidate) {
         cat.previewType = null;
@@ -252,7 +254,9 @@ function pickFairAttack(
   telegraph: number,
   roadSpeedMult: number,
   hasSocks: boolean,
-  rng: () => number
+  rng: () => number,
+  gapSame = 2,
+  gapDiff = 1.4
 ): CatAttackType | null {
   const pool: CatAttackType[] =
     stopIndex <= 1
@@ -278,19 +282,13 @@ function pickFairAttack(
         continue;
       }
       const obsHalf = obs.width * 0.5;
-      let obsPrePad = 2.6;
-      let obsPostPad = 3.0;
-      const jumpKind =
-        obs.kind === 'fence' || obs.kind === 'snowball' || obs.kind === 'log_sled' || obs.kind === 'sheep';
-      if (jumpKind || (obs.kind === 'snow_drift' && !hasSocks)) {
-        obsPostPad = atk === 'swipe' || atk === 'gust' ? 3.6 : 3.2;
-        obsPrePad = atk === 'swipe' ? 2.8 : 2.6 + socksOvershoot;
-      } else {
-        // Eaves / snow_drift with socks keeps Sigga sliding low
-        obsPostPad = 3.2 + socksOvershoot;
-        obsPrePad = atk === 'swipe' ? 3.4 : 2.6;
-      }
-      if (obs.x + obsHalf + obsPostPad >= strikeX && obs.x - obsHalf - obsPrePad <= endX) {
+      // Spacing rule: an attack is only allowed when the player has had gapSame/gapDiff seconds
+      // since the last press (and will have the same after it), so presses never pile up.
+      const obsBtn =
+        obs.kind === 'eaves' || obs.kind === 'pine_branch' || obs.kind === 'frozen_stream' ? 'S' : 'J';
+      const atkBtn = atk === 'swipe' ? 'J' : 'S';
+      const pad = (atk === 'pounce' ? 0.8 : obsBtn === atkBtn ? gapSame : gapDiff) * effSpeed;
+      if (obs.x + obsHalf + pad >= strikeX && obs.x - obsHalf - pad <= endX) {
         return false;
       }
     }

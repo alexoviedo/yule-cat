@@ -235,6 +235,9 @@ export interface DifficultyConfig {
   description: string;
   maxHearts: number;
   roadSpeedMult: number;
+  /** Minimum seconds between two press moments on the SAME button / on different buttons (obstacles and Cat attacks alike). */
+  inputGapSame: number;
+  inputGapDiff: number;
   stopTargetLeash: readonly [number, number, number, number];
   cleanDodgeLeashRelief: number;
   catAttackLeashHit: number;
@@ -263,7 +266,9 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     label: 'Cozy',
     description: 'A gentle stroll: slow pace, long warnings, 4 Warmth Hearts, timing cues, Surge boost and unlimited retries.',
     maxHearts: 4,
-    roadSpeedMult: 0.6,
+    roadSpeedMult: 0.54,
+    inputGapSame: 2.7,
+    inputGapDiff: 1.8,
     stopTargetLeash: [0.9, 0.86, 0.82, 0.76],
     cleanDodgeLeashRelief: 0.12,
     catAttackLeashHit: 0.09,
@@ -291,6 +296,8 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     description: 'Fair picture-book chase with 3 Warmth Hearts, Warmth Surge boost, and 2 stop retries.',
     maxHearts: 3,
     roadSpeedMult: 1.0,
+    inputGapSame: 1.4,
+    inputGapDiff: 1.0,
     stopTargetLeash: SIM_CONFIG.stopTargetLeash,
     cleanDodgeLeashRelief: SIM_CONFIG.cleanDodgeLeashRelief,
     catAttackLeashHit: SIM_CONFIG.catAttackLeashHit,
@@ -317,7 +324,9 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     label: 'Hard',
     description: 'Fierce winter hunt: tighter warnings, no Surge boost, no stop retries, 1 heart per farm.',
     maxHearts: 3,
-    roadSpeedMult: 1.06,
+    roadSpeedMult: 1.18,
+    inputGapSame: 0.7,
+    inputGapDiff: 0.5,
     stopTargetLeash: [0.74, 0.62, 0.52, 0.42],
     cleanDodgeLeashRelief: 0.06,
     catAttackLeashHit: 0.21,
