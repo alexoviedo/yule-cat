@@ -2009,17 +2009,18 @@ html.reduce-motion *::after {
   background: rgba(255, 218, 74, 0.38) !important;
   color: #fff8d0 !important;
   box-shadow: 0 0 30px rgba(255, 226, 100, 0.95) !important;
-  animation: cueButtonPulse 0.2s ease-in-out infinite alternate !important;
+  animation: none !important;
+  transform: scale(1.05);
 }
 
 /* Timing strip built into the button: fills toward the gold NOW zone, so the ring and the bar say the same thing */
 .cue-bar {
   display: none;
   position: absolute;
-  left: 9px;
-  right: 9px;
-  bottom: 8px;
-  height: 10px;
+  left: 7px;
+  right: 7px;
+  bottom: 7px;
+  height: 17px;
   border-radius: 99px;
   background: rgba(4, 9, 16, 0.78);
   border: 1px solid rgba(255, 232, 150, 0.5);
@@ -2046,4 +2047,4 @@ html.reduce-motion *::after {
 .touch-btn.cue-ready .cue-bar,
 .touch-btn.cue-now .cue-bar { display: block; }
 .touch-btn.cue-now .cue-fill { background: #fff6c0; box-shadow: 0 0 8px #fff2a0; }
-.touch-btn .t-label { position: relative; top: -5px; }
+.touch-btn .t-label { position: relative; top: -9px; }

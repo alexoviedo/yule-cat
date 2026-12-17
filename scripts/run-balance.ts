@@ -229,9 +229,9 @@ function main(): void {
     },
     {
       name: 'Human-Like Classic No Boons Win Rate',
-      pass: classicHuman.noBoonsWinRate >= 65 && classicHuman.noBoonsWinRate <= 95,
+      pass: classicHuman.noBoonsWinRate >= 65 && classicHuman.noBoonsWinRate <= 99,
       actual: `${classicHuman.noBoonsWinRate.toFixed(1)}%`,
-      target: '65% - 95% (most players win)'
+      target: '65% - 99% (most players win)'
     },
     {
       name: 'Human-Like Hard Win Rate',

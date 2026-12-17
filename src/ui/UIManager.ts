@@ -43,6 +43,9 @@ export interface UICallbacks {
 }
 
 const ROMAN_STOP = ['I', 'II', 'III'] as const;
+/** Every press cue (attacks and obstacles alike) runs on this one timeline: starts CUE_LEAD s ahead, gold zone = last CUE_WINDOW s. */
+const CUE_LEAD = 1.35;
+const CUE_WINDOW = 0.65;
 const DIFFICULTIES: Difficulty[] = ['cozy', 'classic', 'hard'];
 
 interface ActionToast {
@@ -1115,8 +1118,7 @@ export class UIManager {
     const callout = this.root.querySelector<HTMLElement>('.attack-callout');
 
     if (hasAttackCue && atk.type && callout) {
-      const actionWindow =
-        atk.type === 'swipe' ? 0.65 : atk.type === 'bite' ? 0.72 : Infinity;
+      const actionWindow = atk.type === 'swipe' || atk.type === 'bite' || atk.type === 'gust' ? CUE_WINDOW : Infinity;
       const inNow =
         atk.stage === 'active' || (atk.stage === 'telegraph' && atk.timer <= actionWindow);
       const progress =
@@ -1147,18 +1149,22 @@ export class UIManager {
         }
       }
 
-      const cueClass = inNow ? 'cue-now' : 'cue-ready';
-      const ringBtn = atk.type === 'swipe' ? tJump : atk.type === 'bite' || atk.type === 'gust' ? tSlide : null;
-      if (ringBtn) {
-        const windowT = atk.type === 'gust' ? atk.telegraphDuration : actionWindow;
-        const toWindow = Math.max(0, Math.min(1, (atk.timer - windowT) / Math.max(0.2, atk.telegraphDuration - windowT)));
-        ringBtn.style.setProperty('--ring', (1 + toWindow * 0.8).toFixed(3));
-        ringBtn.style.setProperty('--fill', Math.max(0, Math.min(1, progress)).toFixed(3));
-        ringBtn.style.setProperty('--zone', Math.min(0.9, windowT / Math.max(0.2, atk.telegraphDuration)).toFixed(3));
+      // One shared timeline for every cue: it starts CUE_LEAD s before the strike, the gold zone is the last CUE_WINDOW s.
+      const pressBtn =
+        atk.type === 'swipe'
+          ? tJump
+          : atk.type === 'bite' || (atk.type === 'gust' && !s.garments.includes('scarf'))
+            ? tSlide
+            : null;
+      const cueLive = atk.stage === 'active' || atk.timer <= CUE_LEAD;
+      if (pressBtn && cueLive) {
+        const left = atk.stage === 'active' ? 0 : atk.timer;
+        const ramp = Math.max(0, Math.min(1, (left - CUE_WINDOW) / (CUE_LEAD - CUE_WINDOW)));
+        pressBtn.classList.add(left <= CUE_WINDOW ? 'cue-now' : 'cue-ready');
+        pressBtn.style.setProperty('--ring', (1 + ramp * 0.8).toFixed(3));
+        pressBtn.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - left / CUE_LEAD)).toFixed(3));
+        pressBtn.style.setProperty('--zone', (CUE_WINDOW / CUE_LEAD).toFixed(3));
       }
-      if (atk.type === 'swipe') tJump?.classList.add(cueClass);
-      else if (atk.type === 'bite') tSlide?.classList.add(cueClass);
-      else if (atk.type === 'gust' && !s.garments.includes('scarf')) tSlide?.classList.add(cueClass);
     }
 
     // Warm Streak chip: glows brighter at each tier
@@ -1212,9 +1218,11 @@ export class UIManager {
         (s.difficulty === 'classic' &&
           (s.stopIndex === 1 || s.adaptiveHelpActive || (s.phase === 'midnight' && s.phaseTimer < 16))));
 
+    const showButtonCues =
+      (s.phase === 'road' || s.phase === 'midnight') && !hasAttackCue && s.difficulty !== 'hard';
     if (obsCueEl) {
       let shownObs = false;
-      if (showObstacleCues) {
+      if (showButtonCues) {
         const upcoming = s.obstacles.find(
           (o) =>
             !o.triggered &&
@@ -1226,23 +1234,22 @@ export class UIManager {
               o.kind === 'sheep' ||
               o.kind === 'pine_branch' ||
               o.kind === 'frozen_stream') &&
-            o.x + o.width * 0.5 - s.player.x > -0.25 &&
+            o.x - o.width * 0.5 - s.player.x > -0.1 &&
             o.x - o.width * 0.5 - s.player.x < 22
         );
         if (upcoming) {
           const frontDist = upcoming.x - upcoming.width * 0.5 - s.player.x;
           const tti = frontDist / Math.max(4, s.player.speed);
-          if (tti <= 1.35) {
-            shownObs = true;
+          if (tti <= CUE_LEAD) {
+            shownObs = false;
             const needsSlide =
               !s.player.sledding &&
               (upcoming.kind === 'eaves' ||
                 upcoming.kind === 'pine_branch' ||
                 upcoming.kind === 'frozen_stream' ||
                 (upcoming.kind === 'snow_drift' && s.garments.includes('socks')));
-            const actNow = needsSlide
-              ? tti <= 0.65 && !s.player.sliding
-              : tti <= 0.58 && tti >= -0.05 && (s.player.grounded || s.player.onRoof);
+            const alreadyActing = needsSlide ? s.player.sliding : !(s.player.grounded || s.player.onRoof);
+            const actNow = tti <= CUE_WINDOW && !alreadyActing;
             const dev = getDevice();
             const keyStr = dev === 'touch' ? '' : ` (${keyFor(needsSlide ? 'slide' : 'jump', dev)})`;
             const symEl = this.root.querySelector<HTMLElement>('#obstacle-cue-sym');
@@ -1270,17 +1277,21 @@ export class UIManager {
               }
             }
             if (fillEl) {
-              const fillPct = Math.max(0, Math.min(100, Math.round((1 - Math.max(0, tti) / 1.35) * 100)));
+              const fillPct = Math.max(0, Math.min(100, Math.round((1 - Math.max(0, tti) / CUE_LEAD) * 100)));
               fillEl.style.width = `${fillPct}%`;
             }
             obsCueEl.classList.toggle('now', actNow);
-            obsCueEl.classList.remove('hidden');
+            if (showObstacleCues && !alreadyActing) {
+              shownObs = true;
+              obsCueEl.classList.remove('hidden');
+            }
             const cueBtn = needsSlide ? tSlide : tJump;
-            cueBtn?.classList.add(actNow ? 'cue-now' : 'cue-ready');
-            const winT = needsSlide ? 0.65 : 0.58;
-            cueBtn?.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - tti / 1.35)).toFixed(3));
-            cueBtn?.style.setProperty('--zone', (winT / 1.35).toFixed(3));
-            cueBtn?.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, (tti - winT) / (1.35 - winT))) * 0.8).toFixed(3));
+            if (!alreadyActing) {
+              cueBtn?.classList.add(actNow ? 'cue-now' : 'cue-ready');
+              cueBtn?.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - tti / CUE_LEAD)).toFixed(3));
+              cueBtn?.style.setProperty('--zone', (CUE_WINDOW / CUE_LEAD).toFixed(3));
+              cueBtn?.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, (tti - CUE_WINDOW) / (CUE_LEAD - CUE_WINDOW))) * 0.8).toFixed(3));
+            }
           }
         }
       }
