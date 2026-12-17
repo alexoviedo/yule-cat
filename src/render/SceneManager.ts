@@ -176,7 +176,7 @@ interface Shard {
   floor: number;
 }
 
-const SHATTER_KINDS = new Set(['fence', 'snow_drift', 'log_sled', 'snowball', 'frozen_stream', 'eaves', 'pine_branch']);
+const SHATTER_KINDS = new Set(['barn_door', 'fence', 'snow_drift', 'log_sled', 'snowball', 'frozen_stream', 'eaves', 'pine_branch']);
 
 export class SceneManager {
   private readonly qaHook = typeof location !== 'undefined' && new URLSearchParams(location.search).has('qa');
@@ -267,6 +267,9 @@ export class SceneManager {
   private readonly farmhouseMesh: THREE.Mesh;
   private readonly farmWindowSpill: THREE.Mesh;
   private readonly farmDoorPivot = new THREE.Group();
+  private farmGateState: { shards?: Shard[]; shat?: boolean } = {};
+  private farmGateArmed = false;
+  private readonly farmGateWorld = new THREE.Vector3();
   private readonly childMesh: THREE.Mesh;
   private readonly childMat: THREE.MeshBasicMaterial;
   private readonly childAura: THREE.Mesh;
@@ -1143,12 +1146,25 @@ export class SceneManager {
     this.handleResize();
   }
 
+  /** Puts the farm gatehouse back together for the next farm. */
+  private restoreFarmGate(): void {
+    for (const sh of this.farmGateState.shards ?? []) {
+      this.farmDoorPivot.remove(sh.mesh);
+      sh.mesh.geometry.dispose();
+    }
+    for (const c of this.farmDoorPivot.children) {
+      const m = (c as THREE.Mesh).material as THREE.Material | undefined;
+      if (m) m.visible = true;
+    }
+    this.farmGateState = {};
+  }
+
   /** Cuts an obstacle sprite into a grid of pieces that the Cat's passing sends flying. */
   private shatterObstacle(obj: THREE.Object3D, ud: { shards?: Shard[]; shat?: boolean }, worldX: number): void {
     const targets: THREE.Mesh[] =
       obj instanceof THREE.Mesh
         ? [obj]
-        : (obj.children.filter((c) => c instanceof THREE.Mesh && (c.geometry as THREE.PlaneGeometry).parameters) as THREE.Mesh[]);
+        : (obj.children.filter((c) => c instanceof THREE.Mesh && c.visible && (c.geometry as THREE.PlaneGeometry).parameters) as THREE.Mesh[]);
     if (targets.length === 0) return;
     ud.shat = true;
     const shards: Shard[] = [];
@@ -1930,7 +1946,11 @@ export class SceneManager {
   private updateFarmVisuals(snapshot: SimulationSnapshot, time: number): void {
     const isFarm = snapshot.phase === 'farm' && snapshot.farm !== null;
     this.farmGroup.visible = isFarm;
-    if (!isFarm || !snapshot.farm) return;
+    if (!isFarm || !snapshot.farm) {
+      this.farmGateArmed = false;
+      if (this.farmGateState.shat) this.restoreFarmGate();
+      return;
+    }
 
     this.farmGroup.position.set(-snapshot.player.x, 0, 0);
     const nextChildTex = snapshot.farm.childSaved
@@ -1963,9 +1983,18 @@ export class SceneManager {
     (this.farmWindowSpill.material as THREE.MeshBasicMaterial).opacity =
       0.72 + Math.sin(time * 5.2) * 0.08 + knitBeatPulse * 0.18;
 
-    // Keep the heavy stone-and-timber farmyard gatehouse completely rigid (no building wiggle)
+    // Keep the heavy stone-and-timber farmyard gatehouse completely rigid (no building wiggle)...
     this.farmDoorPivot.rotation.set(0, 0, 0);
     this.farmDoorPivot.scale.set(1, 1, 1);
+    // ...until the Cat arrives: it tears the gatehouse apart and the wreckage stays for the whole farm.
+    this.farmDoorPivot.getWorldPosition(this.farmGateWorld);
+    this.catRig.getEyeWorld(this.eyeTmp, false);
+    // Armed once the Cat has been seen on its way in from the right; it wrecks the gatehouse as its head arrives.
+    if (this.eyeTmp.x > this.farmGateWorld.x + 2.6) this.farmGateArmed = true;
+    if (this.farmGateArmed && !this.farmGateState.shat && this.eyeTmp.x < this.farmGateWorld.x + 1.2) {
+      this.shatterObstacle(this.farmDoorPivot, this.farmGateState, this.farmGateWorld.x);
+    }
+    if (this.farmGateState.shards) this.stepShards(this.farmDoorPivot, this.farmGateState.shards, this.lastDt);
 
     // Gentle festive twinkle on the farmhouse eaves Christmas string lights
     for (const b of this.farmEaveBulbs) {
