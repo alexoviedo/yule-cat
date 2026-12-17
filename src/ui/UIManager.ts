@@ -44,7 +44,8 @@ export interface UICallbacks {
 
 const ROMAN_STOP = ['I', 'II', 'III'] as const;
 /** Every press cue (attacks and obstacles alike) runs on this one timeline: starts CUE_LEAD s ahead, gold zone = last CUE_WINDOW s. */
-const CUE_LEAD = 1.35;
+/** How long (s) the target button is lit before the moment to press: longer on gentler modes. */
+const cueLeadFor = (d: Difficulty): number => (d === 'cozy' ? 2.3 : d === 'classic' ? 1.9 : 1.5);
 const CUE_WINDOW = 0.65;
 const DIFFICULTIES: Difficulty[] = ['cozy', 'classic', 'hard'];
 
@@ -997,17 +998,18 @@ export class UIManager {
     const sum = s.summary!;
     const allSaved = sum.childrenSaved === sum.totalChildren;
     this.root.innerHTML = `
-      <div class="folklore-card interstitial-backdrop interactive">
-        <div class="interstitial-kicker">MIDNIGHT BELLS · NIGHT SURVIVED</div>
-        <div class="chapter-rule" style="margin:4px auto 6px"><span>✦</span></div>
-        <h2>You Reached the Church</h2>
-        <p class="modal-subtitle">
-          ${
-            allSaved
-              ? 'Every child sleeps warm in fresh wool. The Yule Cat retreats.'
-              : 'The sanctuary bells drive the Yule Cat back into the mountain mist.'
-          }
-        </p>
+      <div class="folklore-card victory-dock interactive">
+        <div class="victory-text">
+          <div class="interstitial-kicker">MIDNIGHT BELLS · NIGHT SURVIVED</div>
+          <h2>You Reached the Church</h2>
+          <p class="modal-subtitle">
+            ${
+              allSaved
+                ? 'Every child sleeps warm in fresh wool. The Yule Cat retreats.'
+                : 'The bells drive the Yule Cat back into the mist.'
+            }
+          </p>
+        </div>
         <div class="summary-grid">
           <div class="summary-stat">
             <div class="val">${sum.childrenSaved}/${sum.totalChildren}</div>
@@ -1027,7 +1029,7 @@ export class UIManager {
           </div>
         </div>
         <button id="btn-victory-hub" class="btn btn-primary interactive">
-          Return to Farmhouse Hearth
+          Return to the Hearth
         </button>
       </div>
     `;
@@ -1133,6 +1135,7 @@ export class UIManager {
     }
 
     const atk = s.cat.attack;
+    const CUE_LEAD = cueLeadFor(s.difficulty);
     const hasAttackCue =
       (s.phase === 'road' || s.phase === 'midnight') &&
       atk.type !== null &&

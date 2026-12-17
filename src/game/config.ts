@@ -195,7 +195,7 @@ export const SIM_CONFIG = {
   stopTargetLeash: [0.80, 0.70, 0.60, 0.50] as const, // Stop 1, 2, 3, Midnight
   leashDriftRate: 0.068,
   minTelegraphSeconds: 0.75, // Strict fairness floor from spec
-  stopTelegraphBase: [1.45, 1.42, 1.40, 1.38] as const,
+  stopTelegraphBase: [2.0, 1.97, 1.95, 1.95] as const,
   stopAttackCooldownBase: [4.5, 3.85, 3.45, 2.65] as const,
   gluggagaegirBonusTelegraph: 0.15,
 
@@ -274,7 +274,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     catAttackLeashHit: 0.09,
     gustUnbracedLeashHit: 0.07,
     obstacleLeashHit: 0.04,
-    stopTelegraphBase: [1.6, 1.55, 1.5, 1.45],
+    stopTelegraphBase: [2.4, 2.35, 2.3, 2.3],
     stopAttackCooldownBase: [10.5, 9.5, 8.5, 7.5],
     farmCleanWindowBonus: 0.2,
     farmPawIntervalMult: 1.75,
@@ -332,7 +332,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     catAttackLeashHit: 0.21,
     gustUnbracedLeashHit: 0.16,
     obstacleLeashHit: 0.12,
-    stopTelegraphBase: [1.38, 1.36, 1.35, 1.35],
+    stopTelegraphBase: [1.6, 1.58, 1.55, 1.55],
     stopAttackCooldownBase: [4.30, 3.70, 3.30, 2.52],
     farmCleanWindowBonus: 0.0,
     farmPawIntervalMult: 0.95,

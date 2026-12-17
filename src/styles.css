@@ -2061,3 +2061,40 @@ html.reduce-motion *::after {
 .cue-timer.now .cue-timer-label { color: #fff8d0; }
 .road-thread-wrap.in-top { width: 100%; margin-top: 2px; padding: 0; background: none; }
 .road-thread-wrap.in-top .road-thread-label { font-size: 0.62rem; }
+
+/* Dawn screen: a slim dock along the bottom so the church, Sigga and the retreating Cat stay in view */
+.victory-dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(960px, calc(100vw - 20px));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  text-align: left;
+  background: rgba(6, 11, 18, 0.8);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.victory-dock .victory-text { flex: 1 1 auto; min-width: 0; }
+.victory-dock .interstitial-kicker { font-size: 0.58rem; margin: 0; }
+.victory-dock h2 { margin: 0; font-size: clamp(1rem, 2.2vw, 1.3rem); }
+.victory-dock .modal-subtitle { margin: 0; font-size: 0.85rem; }
+.victory-dock .summary-grid {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+.victory-dock .summary-stat { padding: 3px 9px; min-width: 56px; }
+.victory-dock .summary-stat .val { font-size: 1rem; }
+.victory-dock .summary-stat .lbl { font-size: 0.6rem; }
+.victory-dock .btn-primary {
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding: 0 16px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
