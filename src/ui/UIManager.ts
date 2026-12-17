@@ -653,8 +653,8 @@ export class UIManager {
         ? `
         <div class="hud-bottom">
           <div class="touch-pad">
-            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive"><span class="cue-ring"></span><span class="t-label">JUMP</span></button>
-            <button id="t-slide" data-hold="slide" class="touch-btn interactive"><span class="cue-ring"></span><span class="t-label">SLIDE</span></button>
+            <button id="t-jump" data-hold="jump" class="touch-btn primary interactive"><span class="cue-ring"></span><span class="t-label">JUMP</span><span class="cue-bar"><span class="cue-zone"></span><span class="cue-fill"></span></span></button>
+            <button id="t-slide" data-hold="slide" class="touch-btn interactive"><span class="cue-ring"></span><span class="t-label">SLIDE</span><span class="cue-bar"><span class="cue-zone"></span><span class="cue-fill"></span></span></button>
           </div>
           <div class="road-footer-stack">
             ${
@@ -1153,6 +1153,8 @@ export class UIManager {
         const windowT = atk.type === 'gust' ? atk.telegraphDuration : actionWindow;
         const toWindow = Math.max(0, Math.min(1, (atk.timer - windowT) / Math.max(0.2, atk.telegraphDuration - windowT)));
         ringBtn.style.setProperty('--ring', (1 + toWindow * 0.8).toFixed(3));
+        ringBtn.style.setProperty('--fill', Math.max(0, Math.min(1, progress)).toFixed(3));
+        ringBtn.style.setProperty('--zone', Math.min(0.9, windowT / Math.max(0.2, atk.telegraphDuration)).toFixed(3));
       }
       if (atk.type === 'swipe') tJump?.classList.add(cueClass);
       else if (atk.type === 'bite') tSlide?.classList.add(cueClass);
@@ -1276,6 +1278,8 @@ export class UIManager {
             const cueBtn = needsSlide ? tSlide : tJump;
             cueBtn?.classList.add(actNow ? 'cue-now' : 'cue-ready');
             const winT = needsSlide ? 0.65 : 0.58;
+            cueBtn?.style.setProperty('--fill', Math.max(0, Math.min(1, 1 - tti / 1.35)).toFixed(3));
+            cueBtn?.style.setProperty('--zone', (winT / 1.35).toFixed(3));
             cueBtn?.style.setProperty('--ring', (1 + Math.max(0, Math.min(1, (tti - winT) / (1.35 - winT))) * 0.8).toFixed(3));
           }
         }
