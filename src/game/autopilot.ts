@@ -37,6 +37,20 @@ export const HUMAN_LIKE_PROFILE: AutopilotProfile = {
   proactiveHeartDecoy: false
 };
 
+/** A casual first-time player on a touch screen: slow to react, often early or late, misses cues. */
+export const NOVICE_PROFILE: AutopilotProfile = {
+  reactionAccuracy: 0.80,
+  obstacleAccuracy: 0.78,
+  reactionDelayMin: 0.35,
+  reactionDelayMax: 0.60,
+  wrongAnswerRate: 0.16,
+  lateJumpRate: 0.28,
+  knitRhythmAccuracy: 0.62,
+  decoyLeashThreshold: 0.22,
+  sprintLeashThreshold: 0.40,
+  proactiveHeartDecoy: false
+};
+
 export const PERFECT_PROFILE: AutopilotProfile = {
   reactionAccuracy: 1.0,
   obstacleAccuracy: 1.0,

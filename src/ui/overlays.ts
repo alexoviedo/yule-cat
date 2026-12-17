@@ -31,9 +31,17 @@ export function createSettingsPanel(sound: SoundEngine) {
       <h4>Gameplay</h4>
       <label class="row">Difficulty
         <select data-difficulty>
-          <option value="cozy">Cozy (slower, 4 hearts, cues, Surge)</option>
+          <option value="cozy">Cozy (gentle pace, 4 hearts, cues, Surge)</option>
           <option value="classic">Classic (3 hearts, Surge, 2 retries)</option>
           <option value="hard">Hard (fast, no Surge, no retries)</option>
+        </select>
+      </label>
+      <label class="row">Game speed
+        <select data-gamespeed>
+          <option value="1">100% (normal)</option>
+          <option value="0.85">85% (relaxed)</option>
+          <option value="0.7">70% (slow)</option>
+          <option value="0.55">55% (very slow)</option>
         </select>
       </label>
       ${toggle('actionPrompts', 'Action timing cues', 'Shows JUMP NOW / SLIDE NOW prompts for obstacles and farms')}
@@ -68,6 +76,7 @@ export function createSettingsPanel(sound: SoundEngine) {
       i.checked = Boolean(settings[i.dataset.set as 'vibration']);
     });
     el.querySelector<HTMLSelectElement>('[data-difficulty]')!.value = settings.difficulty;
+    el.querySelector<HTMLSelectElement>('[data-gamespeed]')!.value = String(settings.gameSpeed);
     el.querySelector<HTMLSelectElement>('[data-quality]')!.value = settings.quality;
     el.querySelector('.status')!.textContent = `Audio: ${sound.status()}${isFullscreen() ? ' · fullscreen' : ''}`;
   };
@@ -86,6 +95,7 @@ export function createSettingsPanel(sound: SoundEngine) {
     const t = e.target as HTMLSelectElement;
     if (t.matches('[data-quality]')) updateSettings({ quality: t.value as Quality });
     else if (t.matches('[data-difficulty]')) updateSettings({ difficulty: t.value as Difficulty });
+    else if (t.matches('[data-gamespeed]')) updateSettings({ gameSpeed: Number(t.value) });
   });
   el.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;

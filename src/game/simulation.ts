@@ -792,7 +792,12 @@ export class LastStitchSimulation {
 
     // Horizontal speed calculation
     let speedMult = diffCfg.roadSpeedMult;
-    if (this.phase === 'midnight') speedMult *= 1.12;
+    // Pace curve (rises gently over the night and eases in at the start of every stop, so a
+    // player is never dropped straight into top speed): stop 1 -> midnight, then a 9 s warm-up.
+    const stopPace = [0.9, 0.94, 0.98, 1.03][Math.max(0, Math.min(3, this.stopIndex - 1))];
+    const warmUp = 0.78 + 0.22 * Math.min(1, this.phaseTimer / 9);
+    speedMult *= stopPace * warmUp;
+    if (this.phase === 'midnight') speedMult *= 1.05;
     if (p.sprintTimer > 0) {
       speedMult *= diffCfg.sprintSpeedMult;
       this.cat.leash = Math.min(

@@ -10,6 +10,8 @@ export interface Settings {
   actionPrompts: boolean;
   quality: Quality;
   difficulty: Difficulty;
+  /** Whole-game speed (Celeste-style assist): 0.5 to 1. */
+  gameSpeed: number;
 }
 
 const KEY = 'last_stitch_settings_v1';
@@ -20,7 +22,8 @@ const DEFAULTS: Settings = {
   leftHanded: false,
   actionPrompts: true,
   quality: 'auto',
-  difficulty: 'classic'
+  difficulty: 'cozy',
+  gameSpeed: 1
 };
 
 export const settings: Settings = { ...DEFAULTS };
@@ -33,6 +36,9 @@ try {
 }
 if (settings.difficulty !== 'cozy' && settings.difficulty !== 'classic' && settings.difficulty !== 'hard') {
   settings.difficulty = 'classic';
+}
+if (typeof settings.gameSpeed !== 'number' || !(settings.gameSpeed >= 0.5 && settings.gameSpeed <= 1)) {
+  settings.gameSpeed = 1;
 }
 if (typeof settings.actionPrompts !== 'boolean') {
   settings.actionPrompts = true;

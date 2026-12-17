@@ -167,9 +167,9 @@ export const FARM_STOPS = [
 ] as const;
 
 export const SIM_CONFIG = {
-  // Run pacing: 3 stops (26-38s road + ~10s farm) + 78s midnight = ~3.6-4.2 min full run
+  // Run pacing: 3 stops (26-38s road + ~10s farm) + 44s midnight = ~3-3.5 min full run
   roadDurations: [26, 31, 38] as const,
-  midnightDuration: 78,
+  midnightDuration: 44,
 
   // Warmth Hearts
   maxHearts: 3,
@@ -261,18 +261,18 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
   cozy: {
     id: 'cozy',
     label: 'Cozy',
-    description: 'Relaxed pace, 4 Warmth Hearts, timing cues, Warmth Surge boost, and unlimited retries.',
+    description: 'A gentle stroll: slow pace, long warnings, 4 Warmth Hearts, timing cues, Surge boost and unlimited retries.',
     maxHearts: 4,
-    roadSpeedMult: 0.76,
-    stopTargetLeash: [0.88, 0.82, 0.76, 0.68],
+    roadSpeedMult: 0.6,
+    stopTargetLeash: [0.9, 0.86, 0.82, 0.76],
     cleanDodgeLeashRelief: 0.12,
-    catAttackLeashHit: 0.10,
-    gustUnbracedLeashHit: 0.08,
-    obstacleLeashHit: 0.05,
-    stopTelegraphBase: [1.55, 1.45, 1.35, 1.25],
-    stopAttackCooldownBase: [6.8, 6.0, 5.4, 4.8],
-    farmCleanWindowBonus: 0.16,
-    farmPawIntervalMult: 1.45,
+    catAttackLeashHit: 0.09,
+    gustUnbracedLeashHit: 0.07,
+    obstacleLeashHit: 0.04,
+    stopTelegraphBase: [2.0, 1.9, 1.8, 1.7],
+    stopAttackCooldownBase: [10.5, 9.5, 8.5, 7.5],
+    farmCleanWindowBonus: 0.2,
+    farmPawIntervalMult: 1.75,
     slideDurationBonus: 0.12,
     attackActiveGrace: 0.14,
     decoyRechargeSeconds: 12.0,
@@ -290,7 +290,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     label: 'Classic',
     description: 'Fair picture-book chase with 3 Warmth Hearts, Warmth Surge boost, and 2 stop retries.',
     maxHearts: 3,
-    roadSpeedMult: 1.0,
+    roadSpeedMult: 0.9,
     stopTargetLeash: SIM_CONFIG.stopTargetLeash,
     cleanDodgeLeashRelief: SIM_CONFIG.cleanDodgeLeashRelief,
     catAttackLeashHit: SIM_CONFIG.catAttackLeashHit,
@@ -317,7 +317,7 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     label: 'Hard',
     description: 'Fierce winter hunt: tighter warnings, no Surge boost, no stop retries, 1 heart per farm.',
     maxHearts: 3,
-    roadSpeedMult: 1.02,
+    roadSpeedMult: 1.0,
     stopTargetLeash: [0.74, 0.62, 0.52, 0.42],
     cleanDodgeLeashRelief: 0.06,
     catAttackLeashHit: 0.21,

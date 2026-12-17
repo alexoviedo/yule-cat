@@ -384,7 +384,7 @@ function bootstrap(): void {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     const snapBefore = sim.getSnapshot();
-    const visualScale = snapBefore.slowMoActive ? 0.5 : 1;
+    const visualScale = (snapBefore.slowMoActive ? 0.5 : 1) * settings.gameSpeed;
     if (!paused) gameTime += dt * visualScale;
     const elapsed = gameTime;
     nav.poll(now);
@@ -399,7 +399,7 @@ function bootstrap(): void {
         ? bot.computeInput(snapBefore, dt)
         : userInput;
 
-    let simDt = paused || !begun ? 0 : dt;
+    let simDt = paused || !begun ? 0 : dt * settings.gameSpeed;
     if (hitStopTimer > 0 && !paused) {
       hitStopTimer = Math.max(0, hitStopTimer - dt);
       simDt = settings.reduceMotion ? simDt : 0;

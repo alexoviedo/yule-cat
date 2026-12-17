@@ -2,6 +2,7 @@ import { LastStitchSimulation } from '../src/game/simulation';
 import {
   AutopilotBot,
   HUMAN_LIKE_PROFILE,
+  NOVICE_PROFILE,
   PERFECT_PROFILE,
   type AutopilotProfile
 } from '../src/game/autopilot';
@@ -200,6 +201,9 @@ function main(): void {
   const classicHuman = runDifficultySuite('classic', 'Human-Like Bot', HUMAN_LIKE_PROFILE, runsPerPair);
   const hardHuman = runDifficultySuite('hard', 'Human-Like Bot', HUMAN_LIKE_PROFILE, runsPerPair);
 
+  const cozyNovice = runDifficultySuite('cozy', 'Novice Bot', NOVICE_PROFILE, 20);
+  const classicNovice = runDifficultySuite('classic', 'Novice Bot', NOVICE_PROFILE, 20);
+
   const classicPerfect = runDifficultySuite('classic', 'Perfect Bot', PERFECT_PROFILE, 20);
   const hardPerfect = runDifficultySuite('hard', 'Perfect Bot', PERFECT_PROFILE, 20);
 
@@ -207,9 +211,9 @@ function main(): void {
   const checks: Array<{ name: string; pass: boolean; actual: string; target: string }> = [
     {
       name: 'Human-Like Cozy Win Rate',
-      pass: cozyHuman.winRate >= 85,
+      pass: cozyHuman.winRate >= 95,
       actual: `${cozyHuman.winRate.toFixed(1)}%`,
-      target: '>= 85%'
+      target: '>= 95%'
     },
     {
       name: 'Human-Like Cozy Avg Retries',
@@ -219,21 +223,33 @@ function main(): void {
     },
     {
       name: 'Human-Like Classic Win Rate (Overall)',
-      pass: classicHuman.winRate >= 50 && classicHuman.winRate <= 70,
+      pass: classicHuman.winRate >= 75 && classicHuman.winRate <= 99,
       actual: `${classicHuman.winRate.toFixed(1)}%`,
-      target: '50% - 70%'
+      target: '75% - 99% (boons make it easier)'
     },
     {
       name: 'Human-Like Classic No Boons Win Rate',
-      pass: classicHuman.noBoonsWinRate >= 50 && classicHuman.noBoonsWinRate <= 75,
+      pass: classicHuman.noBoonsWinRate >= 65 && classicHuman.noBoonsWinRate <= 95,
       actual: `${classicHuman.noBoonsWinRate.toFixed(1)}%`,
-      target: '50% - 75% (wins most of the time)'
+      target: '65% - 95% (most players win)'
     },
     {
       name: 'Human-Like Hard Win Rate',
-      pass: hardHuman.winRate >= 15 && hardHuman.winRate <= 35,
+      pass: hardHuman.winRate >= 30 && hardHuman.winRate <= 65,
       actual: `${hardHuman.winRate.toFixed(1)}%`,
-      target: '15% - 35%'
+      target: '30% - 65%'
+    },
+    {
+      name: 'Novice Cozy Win Rate',
+      pass: cozyNovice.winRate >= 75,
+      actual: `${cozyNovice.winRate.toFixed(1)}%`,
+      target: '>= 75% (casual first-timers can finish)'
+    },
+    {
+      name: 'Novice Classic Win Rate',
+      pass: classicNovice.winRate >= 35,
+      actual: `${classicNovice.winRate.toFixed(1)}%`,
+      target: '>= 35%'
     },
     {
       name: 'Perfect Classic Win Rate',
@@ -249,9 +265,9 @@ function main(): void {
     },
     {
       name: 'Classic Night Length',
-      pass: classicHuman.avgDurationSec >= 180 && classicHuman.avgDurationSec <= 300,
+      pass: classicHuman.avgDurationSec >= 150 && classicHuman.avgDurationSec <= 300,
       actual: `${classicHuman.avgDurationSec.toFixed(1)}s`,
-      target: '180s - 300s (3-5 min)'
+      target: '150s - 300s (2.5-5 min)'
     }
   ];
 

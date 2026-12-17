@@ -936,29 +936,13 @@ export class SceneManager {
     midRoad.position.set(0, 0, -28);
     this.midnightGroup.add(midRoad);
 
-    // Flanking church-lane stone walls, timber fences, flickering roadside lanterns, and snow-laden pines seated on the snowbanks!
-    const sideAssets: Array<'pineA' | 'pineB' | 'lanternPost' | 'birch' | 'bgFence' | 'stoneRuin'> = [
-      'lanternPost',
-      'pineA',
-      'stoneRuin',
-      'birch',
-      'bgFence',
-      'lanternPost',
-      'pineB',
-      'stoneRuin'
-    ];
+    // Flanking roadside scenery for the head-on corridor. Every prop re-rolls its painting, size and
+    // distance from the road each time it recycles, so the night is never the same 8 props on repeat,
+    // and the zone (forest edge, farm lane, village green) follows how far Sigga has run.
     for (let i = 0; i < 16; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const key = sideAssets[i % sideAssets.length];
       const propGrp = new THREE.Group();
-      const isLantern = key === 'lanternPost';
-      const isFence = key === 'bgFence';
-      const isRuin = key === 'stoneRuin';
-      const pw = isLantern ? 1.75 : isFence ? 4.6 : isRuin ? 5.0 : 6.2;
-      const ph = isLantern ? 3.35 : isFence ? 1.5 : isRuin ? 2.35 : 6.8;
-
       const sh = new THREE.Mesh(
-        new THREE.PlaneGeometry(pw * 0.95, Math.min(2.6, pw * 0.45)),
+        new THREE.PlaneGeometry(1, 1),
         new THREE.MeshBasicMaterial({
           map: this.assets.contactShadow,
           transparent: true,
@@ -967,45 +951,37 @@ export class SceneManager {
         })
       );
       sh.rotation.x = -Math.PI * 0.5;
-      sh.position.set(0, 0.04, 0);
       sh.userData.orderBias = -4;
       propGrp.add(sh);
-
       const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(pw, ph),
+        new THREE.PlaneGeometry(1, 1),
         new THREE.MeshBasicMaterial({
-          map: this.assets.valley[key],
+          map: this.assets.valley.farmhouse,
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide
         })
       );
-      if (side > 0) m.scale.x = -1;
-      m.position.set(0, ph * 0.5 - 0.16, 0);
       m.userData.orderBias = 0;
       propGrp.add(m);
-
-      if (isLantern) {
-        const glow = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.6, 2.6),
-          new THREE.MeshBasicMaterial({
-            map: this.assets.warmGlow,
-            transparent: true,
-            opacity: 0.85,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending
-          })
-        );
-        glow.position.set(-side * 0.4, 2.35, 0.15);
-        glow.userData.orderBias = 2;
-        propGrp.add(glow);
-      }
-
-      const xEdge =
-        side *
-        (isLantern ? 5.4 : isFence || isRuin ? 6.8 : 8.8 + (i % 3) * 1.1);
+      const glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 2.6),
+        new THREE.MeshBasicMaterial({
+          map: this.assets.warmGlow,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      glow.userData.orderBias = 2;
+      propGrp.add(glow);
+      propGrp.userData.parts = { sh, m, glow };
+      propGrp.userData.side = i % 2 === 0 ? -1 : 1;
+      propGrp.userData.slot = i;
+      this.rollMidnightProp(propGrp, 0, i < 3 ? 1 : 0);
       const zPos = 17.2 - i * 5.2;
-      propGrp.position.set(xEdge, 0, zPos);
+      propGrp.position.z = zPos;
       for (const ch of propGrp.children) {
         ch.renderOrder = zToRenderOrder(zPos, (ch.userData.orderBias as number) ?? 0);
       }
@@ -1209,7 +1185,69 @@ export class SceneManager {
     this.atmo.spawnThreads(isMidnight ? 0 : -simX, y + 0.9, isMidnight ? -2.2 : 0);
   }
 
+  private lastDt = 1 / 60;
+
+  /**
+   * Picks a painting, real-world size and road distance for one midnight roadside prop.
+   * progress 0..1 selects the zone; lanternBias forces lamps near the start so the road is lit.
+   */
+  private rollMidnightProp(grp: THREE.Group, progress: number, lanternBias = 0): void {
+    const a = this.assets;
+    const parts = grp.userData.parts as { sh: THREE.Mesh; m: THREE.Mesh; glow: THREE.Mesh };
+    const side = grp.userData.side as number;
+    type Kind = { tex: THREE.Texture; aspect: number; h: number; edge: number; lantern?: boolean; shadow?: number };
+    const spruce = (t: THREE.Texture, asp: number, h: number): Kind => ({ tex: t, aspect: asp, h, edge: 8.4 });
+    const forest: Kind[] = [
+      spruce(a.spruceSlender, 346 / 892, 10.5),
+      spruce(a.spruceSnowy, 380 / 892, 9.6),
+      spruce(a.spruceWide, 392 / 566, 7.8),
+      { tex: a.birchSingle, aspect: 292 / 573, h: 7.4, edge: 7.6 },
+      { tex: a.birchTwin, aspect: 292 / 523, h: 7.0, edge: 7.8 },
+      { tex: a.valley.boulder, aspect: 280 / 133, h: 1.3, edge: 5.6 },
+      { tex: a.propTrailCairn, aspect: 292 / 251, h: 1.4, edge: 5.0 },
+      { tex: a.propLanternPost, aspect: 258 / 632, h: 3.2, edge: 4.9, lantern: true }
+    ];
+    const lane: Kind[] = [
+      { tex: a.valley.bgFence, aspect: 480 / 116, h: 1.35, edge: 5.8 },
+      { tex: a.valley.stoneRuin, aspect: 420 / 135, h: 1.9, edge: 7.0 },
+      { tex: a.valley.hayBarn, aspect: 520 / 394, h: 5.2, edge: 11.5 },
+      { tex: a.valley.turfCottage, aspect: 540 / 248, h: 4.3, edge: 11.0 },
+      { tex: a.valley.dryingRack, aspect: 320 / 195, h: 2.3, edge: 6.4 },
+      { tex: a.propLanternPost, aspect: 258 / 632, h: 3.2, edge: 4.9, lantern: true },
+      spruce(a.spruceSnowy, 380 / 892, 9.2),
+      { tex: a.birchSingle, aspect: 292 / 573, h: 7.0, edge: 8.0 }
+    ];
+    const green: Kind[] = [
+      { tex: a.propLanternPost, aspect: 258 / 632, h: 3.2, edge: 4.7, lantern: true },
+      { tex: a.propLanternPost, aspect: 258 / 632, h: 3.2, edge: 4.7, lantern: true },
+      { tex: a.valley.farmhouse, aspect: 688 / 452, h: 5.0, edge: 12.0 },
+      { tex: a.valley.turfCottage, aspect: 540 / 248, h: 4.3, edge: 11.0 },
+      { tex: a.valley.bgFence, aspect: 480 / 116, h: 1.35, edge: 5.6 },
+      spruce(a.spruceSlender, 346 / 892, 9.8),
+      { tex: a.propTrailCairn, aspect: 292 / 251, h: 1.4, edge: 5.0 }
+    ];
+    const pool = progress < 0.34 ? forest : progress < 0.68 ? lane : green;
+    let k = pool[Math.floor(Math.random() * pool.length)];
+    if (lanternBias) k = pool.find((q) => q.lantern) ?? k;
+    // Never put the same painting twice in a row on one side of the road
+    if (grp.userData.lastTex === k.tex) k = pool[(pool.indexOf(k) + 1) % pool.length];
+    grp.userData.lastTex = k.tex;
+    const h = k.h * (0.9 + Math.random() * 0.22);
+    const w = h * k.aspect;
+    const mat = parts.m.material as THREE.MeshBasicMaterial;
+    mat.map = k.tex;
+    mat.needsUpdate = true;
+    parts.m.scale.set(side > 0 ? -w : w, h, 1);
+    parts.m.position.set(0, h * 0.5 - 0.16, 0);
+    parts.sh.scale.set(w * 0.95, Math.min(2.6, w * 0.45), 1);
+    parts.sh.position.set(0, 0.04, 0);
+    parts.glow.visible = Boolean(k.lantern);
+    parts.glow.position.set(-side * 0.4, h * 0.7, 0.15);
+    grp.position.x = side * (k.edge + Math.random() * 1.6);
+  }
+
   public render(snapshot: SimulationSnapshot, dt: number, time: number): void {
+    this.lastDt = Math.min(0.1, Math.max(0.001, dt));
     const inHub = snapshot.phase === 'hub';
     const isMidnight = snapshot.phase === 'midnight';
 
@@ -1437,6 +1475,7 @@ export class SceneManager {
           prop.position.z -= worldDz;
           if (prop.position.z < -66.0) {
             prop.position.z += 83.2;
+            this.rollMidnightProp(prop, Math.min(1, snapshot.phaseTimer / Math.max(1, snapshot.phaseDuration)));
           }
           for (const ch of prop.children) {
             ch.renderOrder = zToRenderOrder(
@@ -2321,11 +2360,76 @@ export class SceneManager {
           const mat = (obj as THREE.Mesh).material as THREE.MeshLambertMaterial;
           if (mat.map !== frames[f]) mat.map = frames[f];
           obj.position.y += Math.abs(Math.sin(time * 12 + obs.id)) * 0.02;
-        } else if (obs.kind === 'plank_bridge' && snapshot.setPiece?.kind === 'plank_bridge') {
-          // Planks sag and drop away once the bridge starts to collapse behind Sigga
+        } else if (obs.kind === 'plank_bridge') {
+          // Once the planks start to give way behind Sigga the bridge stays broken: it keeps sinking to
+          // its final wrecked pose and is never repaired (the flag outlives the set piece).
           const behind = snapshot.player.x - (obs.x + obs.width * 0.5);
-          if (behind > -2) obj.position.y -= Math.min(2.4, Math.max(0, (behind + 2) * 0.35));
-          if (behind > -2) obj.rotation.z = Math.min(0.5, (behind + 2) * 0.06) * (obs.id % 2 ? 1 : -1);
+          if (snapshot.setPiece?.kind === 'plank_bridge' && behind > -2) obj.userData.collapsed = true;
+          if (obj.userData.collapsed) {
+            const t = Math.min(1, ((obj.userData.cT as number | undefined) ?? 0) + this.lastDt * 0.9);
+            obj.userData.cT = t;
+            const e = t * t * (3 - 2 * t);
+            obj.position.y -= 2.4 * e;
+            obj.rotation.z = 0.5 * e * (obs.id % 2 ? 1 : -1);
+          }
+        }
+
+        // Persistent damage: a prop that Sigga smashes, or that the Cat tramples as it passes, stays
+        // damaged for as long as it is on screen (it never snaps back to new).
+        {
+          const ud = obj.userData as { dmg?: number; dmgT?: number };
+          const worldX = -obs.x;
+          const trampleable =
+            obs.kind === 'fence' || obs.kind === 'snow_drift' || obs.kind === 'log_sled' || obs.kind === 'snowball';
+          const catPassed =
+            snapshot.phase === 'road' &&
+            trampleable &&
+            !snapshot.cat.roofMode &&
+            this.catRig.root.position.x < worldX - 0.3 &&
+            this.catRig.root.position.x > worldX - 14;
+          let want = ud.dmg ?? 0;
+          if (obs.triggered && obs.kind !== 'sheep' && obs.kind !== 'frozen_stream') want = Math.max(want, 1);
+          if (catPassed) want = Math.max(want, 2);
+          if (want > (ud.dmg ?? 0)) {
+            ud.dmg = want;
+            ud.dmgT = 0;
+            this.spawnSnowBurstWorld(worldX, 0.4, 0.2, want > 1 ? 7 : 10, want > 1 ? 1.3 : 1.8);
+          }
+          if (ud.dmg) {
+            const t = Math.min(1, (ud.dmgT ?? 0) + this.lastDt * 5);
+            ud.dmgT = t;
+            const e = t * t * (3 - 2 * t);
+            const heavy = ud.dmg > 1 ? 1 : 0;
+            switch (obs.kind) {
+              case 'fence':
+                obj.rotation.z = -(0.34 + heavy * 0.34) * e;
+                obj.position.y -= (0.16 + heavy * 0.18) * e;
+                obj.scale.y = 1 - 0.2 * heavy * e;
+                break;
+              case 'snow_drift':
+                obj.scale.y = 1 - (0.2 + heavy * 0.3) * e;
+                obj.scale.x = 1 + 0.12 * heavy * e;
+                break;
+              case 'log_sled':
+                obj.rotation.z = (0.2 + heavy * 0.25) * e;
+                obj.position.x += 0.25 * e;
+                obj.position.y -= 0.2 * heavy * e;
+                obj.scale.y = 1 - 0.2 * heavy * e;
+                break;
+              case 'snowball':
+                obj.rotation.z = 0;
+                obj.scale.set(1 + 0.5 * e, 1 - 0.58 * e, 1);
+                obj.position.y -= 0.36 * e;
+                break;
+              case 'eaves':
+              case 'pine_branch':
+                obj.rotation.z = (0.05 + heavy * 0.06) * e;
+                obj.position.y -= 0.1 * e;
+                break;
+              default:
+                break;
+            }
+          }
         }
         if (obs.kind === 'barn_door' && obj.userData.gateLeaf) {
           const gateLeaf = obj.userData.gateLeaf as THREE.Mesh;
